@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>결재 대기</title>
+<meta name="claude:search" content="청장님과 판정관님 결재 대기 순서를 함께 보는 웹 화면. 직원은 직책·건명·내선번호로 접수하고 내 순서와 예상 대기 시간을 보며, 차례가 되면 소리와 팝업으로 알림을 받는다. 부속실은 PIN으로 관리 화면을 열어 호출·완료·보류·순서 변경을 한다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=Jua&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#10191e);--ink:light-dark(#121212,#eef2f4);--mute:light-dark(#5d6870,#9fb0ba);--line:light-dark(#dfe5e8,#263540);--panel:light-dark(#e3ecf0,#17252d);--red:#e8594a;--slate:light-dark(#2e6f8e,#6fb3d2)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Gowun Dodum","Apple SD Gothic Neo",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Jua","Gowun Dodum",sans-serif;font-weight:400;line-height:1.15;margin:0}
+h2{font-size:20px}
+button,input,select{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;border-radius:14px;border:1px solid var(--line);background:var(--bg);padding:0 14px;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--slate);outline-offset:2px}
+.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.small{font-size:13px;color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+header{border-bottom:1px solid var(--line);padding:18px max(4vw,16px) 0}
+.top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.tab0{display:inline-block;background:var(--red);color:#fff;font-size:13px;padding:3px 12px;border-radius:999px}
+.mode{font-size:12px;color:var(--mute);margin-left:6px}
+.grp{display:inline-flex;gap:4px;background:var(--panel);border-radius:999px;padding:4px}
+.grp button{border:0;border-radius:999px;background:none;min-width:96px}
+.grp button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.date{margin-top:16px;font-size:17px;color:var(--mute)}
+header h1{font-size:clamp(30px,4vw,42px);margin:4px 0 0}
+.cur{margin:6px 0 10px;font-size:19px}.cur b{color:var(--red);font-weight:400;font-family:Jua,sans-serif;font-size:22px}
+.sum{display:flex;flex-wrap:wrap;gap:8px 28px;padding-bottom:16px}
+.sum b{font-size:22px;font-variant-numeric:tabular-nums}
+.tabs{display:none;gap:4px}
+.tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;flex:1}
+.tabs button[aria-selected=true]{border-color:var(--red)}
+
+main{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.3fr) minmax(0,1fr);max-width:1400px;margin:0 auto}
+section.col{padding:22px max(2vw,16px);border-right:1px solid var(--line)}
+section.col:last-child{border-right:0}
+@media(max-width:900px){.tabs{display:flex}main{grid-template-columns:minmax(0,1fr)}section.col{border:0;display:none}section.col.on{display:block}}
+
+form{display:grid;gap:12px;margin-top:14px}
+label{display:grid;gap:4px;font-size:14px}
+input,select{min-height:44px;border:1px solid var(--line);border-radius:12px;padding:8px 12px;background:var(--bg);width:100%}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.chk{display:flex;align-items:center;gap:8px}
+.chk input{width:20px;min-height:20px}
+
+.now{margin-top:14px;border:2px solid var(--red);border-radius:20px;padding:16px}
+.now .lab{color:var(--red);font-size:13px}
+.now .t{font-size:20px;font-family:Jua,sans-serif;margin:4px 0}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.callbtn{background:var(--red);color:#fff;border-color:var(--red)}
+ol.q{list-style:none;margin:16px 0 0;padding:0}
+ol.q li{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
+.n{font-size:24px;font-family:Jua,sans-serif;color:var(--slate);text-align:center}
+.it b{display:block;font-weight:400;font-size:17px;overflow-wrap:anywhere}
+.tag{font-size:12px;padding:1px 8px;border-radius:999px;background:var(--red);color:#fff;margin-left:4px;white-space:nowrap}
+.mini{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+.mini button{min-width:44px;padding:0 8px;font-size:14px}
+.empty{padding:20px 0;color:var(--mute);display:block!important}
+.lock{margin-top:14px;background:var(--panel);border-radius:20px;padding:16px;display:grid;gap:10px}
+
+.mine{margin-top:14px;background:var(--panel);border-radius:20px;padding:18px}
+.mine+.mine{margin-top:10px}
+.mine .big{font-size:clamp(40px,6vw,56px);font-family:Jua,sans-serif;line-height:1.05}
+.mine.go{background:var(--red);color:#fff}
+.mine.go .small{color:#fff}
+.alert{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;place-items:center;padding:20px;z-index:9}
+.alert.on{display:grid}
+.alert div{background:var(--bg);border-radius:24px;padding:28px;max-width:420px;width:100%;text-align:center}
+.alert h2{font-size:30px;color:var(--red);margin-bottom:8px}
+</style>
+</head>
+<body>
+<header>
+  <div class="top"><span><span class="tab0">결재 대기</span><span class="mode" id="mode"></span></span>
+  <div class="grp" id="grp"><button data-g2="c">청장님</button><button data-g2="p">판정관님</button></div></div>
+  <div class="date" id="date"></div>
+  <h1><span id="hWho">청장님</span> 결재</h1>
+  <p class="cur" id="hNow"></p>
+  <div class="sum" id="sum"></div>
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-v="apply">접수</button>
+    <button role="tab" data-v="desk">부속실</button>
+    <button role="tab" data-v="mine">내 순서</button>
+  </nav>
+</header>
+
+<main>
+<section class="col" id="v-apply">
+  <h2>결재 접수</h2>
+  <form id="f">
+    <label>결재 대상<select id="fG"><option value="c">청장님</option><option value="p">판정관님</option></select></label>
+    <label>직책<input id="fRole" required maxlength="20" placeholder="예: 홍보담당, 성과계장"></label>
+    <label>결재 건명<input id="fTitle" required maxlength="60" placeholder="예: 2027년 상반기 교육계획(안)"></label>
+    <div class="row2">
+      <label>예상 소요(분)<select id="fMins"><option>5</option><option selected>10</option><option>15</option><option>20</option><option>30</option></select></label>
+      <label>내선번호<input id="fExt" required inputmode="numeric" pattern="[0-9]{3,5}" maxlength="5" placeholder="예: 1234"></label>
+    </div>
+    <label class="chk"><input type="checkbox" id="fUrg">긴급 건 (일반 건보다 앞에 배치)</label>
+    <button class="pri" type="submit">대기 등록</button>
+  </form>
+  <p class="small">등록하면 '내 순서'에서 대기 순서를 볼 수 있고, 차례가 되면 소리와 팝업으로 알려 드립니다. 이 창을 열어 두세요.</p>
+</section>
+
+<section class="col" id="v-desk">
+  <h2 id="dTitle">청장님 대기열</h2>
+  <div id="deskBody"></div>
+</section>
+
+<section class="col" id="v-mine">
+  <h2>내 순서</h2>
+  <button id="notiBtn" style="margin-top:12px">🔔 알림 켜기</button>
+  <div id="mine"></div>
+</section>
+</main>
+
+<div class="alert" id="alert" role="alertdialog" aria-live="assertive"><div><h2 id="aT"></h2><p id="aB"></p><button class="pri" id="aOk">확인</button></div></div>
+
+<script src="firebase-config.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script>
+{
+const NAME={c:'청장님',p:'판정관님'},ROOM={c:'청장실',p:'판정관실'};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const today=()=>{const d=new Date();return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`};
+const hm=t=>{const d=new Date(t);return pad(d.getHours())+':'+pad(d.getMinutes())};
+const ls={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+
+/* ---------- 저장소: Firebase가 설정되면 실시간 공유, 아니면 이 브라우저 체험 모드 ---------- */
+const CFG=window.FIREBASE_CONFIG;
+let Store;
+if(CFG&&CFG.databaseURL&&window.firebase){
+  firebase.initializeApp(CFG);
+  const ref=firebase.database().ref('queue');
+  Store={live:true,
+    start(cb){ref.orderByChild('day').equalTo(today()).on('value',s=>cb(s.val()||{}),e=>{$('mode').textContent='연결 오류: '+e.message})},
+    push(o){const r=ref.push();r.set(o);return r.key},
+    upd(m){return ref.update(m)}};
+}else{
+  const K='gj-local-queue';let cb0;
+  const read=()=>ls.get(K,{});
+  const emit=()=>{const all=read(),d=today(),o={};for(const k in all)if(all[k].day===d)o[k]=all[k];cb0&&cb0(o)};
+  Store={live:false,
+    start(cb){cb0=cb;emit();window.addEventListener('storage',e=>{if(e.key===K)emit()})},
+    push(o){const all=read(),id='L'+Date.now();all[id]=o;ls.set(K,all);emit();return id},
+    upd(m){const all=read();for(const p in m){const[id,f]=p.split('/');if(!all[id])continue;if(m[p]===null)delete all[id][f];else all[id][f]=m[p]}ls.set(K,all);emit()}};
+}
+$('mode').textContent=Store.live?'· 실시간 연결':'· 체험 모드(이 브라우저에만 저장)';
+
+/* ---------- 상태 ---------- */
+let items=[],G=ls.get('gj-g','c'),mine=ls.get('gj-mine-'+today(),[]),deskOpen=ls.get('gj-desk',false),seen={};
+const waits=g=>items.filter(x=>x.status==='wait'&&x.g===g);
+const cur=g=>items.find(x=>x.status==='now'&&x.g===g);
+const pos=x=>waits(x.g).indexOf(x)+1;
+function eta(x){const c=cur(x.g);let m=c?Math.max(0,Math.round(c.mins-(Date.now()-(c.called||Date.now()))/60000)):0;for(const w of waits(x.g)){if(w===x)break;m+=+w.mins}return m}
+
+/* ---------- 동작 ---------- */
+function add(d){
+  const ws=waits(d.g),all=items.filter(x=>x.g===d.g);
+  let ord=(all.length?Math.max(...all.map(x=>x.ord)):0)+1;
+  if(d.urgent){const k=ws.findIndex(w=>!w.urgent);if(k>=0){const prev=k>0?ws[k-1].ord:ws[k].ord-1;ord=(prev+ws[k].ord)/2}}
+  const id=Store.push({...d,status:'wait',ord,day:today(),at:Date.now()});
+  mine.push(id);ls.set('gj-mine-'+today(),mine);
+}
+function finishMap(g,m){const c=cur(g);if(c){m[c.id+'/status']='done';m[c.id+'/end']=Date.now()}return m}
+function callNext(){const m=finishMap(G,{});const n=waits(G)[0];if(n){m[n.id+'/status']='now';m[n.id+'/called']=Date.now()}Store.upd(m)}
+function act(id,a){
+  const x=items.find(i=>i.id===id);if(!x)return;
+  const ws=waits(x.g),i=ws.indexOf(x),m={};
+  if(a==='up'&&i>0){m[x.id+'/ord']=ws[i-1].ord;m[ws[i-1].id+'/ord']=x.ord}
+  if(a==='down'&&i>=0&&i<ws.length-1){m[x.id+'/ord']=ws[i+1].ord;m[ws[i+1].id+'/ord']=x.ord}
+  if(a==='hold')m[x.id+'/status']='hold';
+  if(a==='back'){m[x.id+'/status']='wait';m[x.id+'/ord']=Math.max(...items.filter(y=>y.g===x.g).map(y=>y.ord))+1}
+  if(a==='call'){finishMap(x.g,m);m[x.id+'/status']='now';m[x.id+'/called']=Date.now()}
+  if(a==='cancel')m[x.id+'/status']='cancel';
+  if(Object.keys(m).length)Store.upd(m);
+}
+
+/* ---------- 알림(소리·팝업·브라우저 알림) ---------- */
+let ac;
+function unlock(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}}
+function beep(n){if(!ac)return;for(let i=0;i<n;i++){const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+i*0.35;o.frequency.value=i%2?660:880;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.3,t+.02);g.gain.exponentialRampToValueAtTime(.0001,t+.3);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.32)}}
+let flash;
+function notify(title,body,n){
+  beep(n);$('aT').textContent=title;$('aB').textContent=body;$('alert').classList.add('on');
+  try{if('Notification' in window&&Notification.permission==='granted')new Notification(title,{body,tag:'gj'})}catch(e){}
+  clearInterval(flash);let k=0;flash=setInterval(()=>{document.title=(k++%2)?'결재 대기':'🔔 '+title},800);
+}
+$('aOk').onclick=()=>{$('alert').classList.remove('on');clearInterval(flash);document.title='결재 대기'};
+$('notiBtn').onclick=async()=>{unlock();try{if('Notification' in window)await Notification.requestPermission()}catch(e){}beep(1);renderNoti()};
+function renderNoti(){const p=('Notification' in window)?Notification.permission:'none';$('notiBtn').textContent=p==='granted'?'🔔 알림 켜짐 (소리 테스트)':'🔔 알림 켜기';}
+function checkMine(){
+  for(const id of mine){const x=items.find(i=>i.id===id);if(!x)continue;
+    const st=x.status==='wait'?'w'+pos(x):x.status,old=seen[id];seen[id]=st;
+    if(old===undefined||old===st)continue;
+    if(st==='now')notify(`지금 ${ROOM[x.g]}로 들어오세요`,`${x.role}님 · ${x.title}`,4);
+    else if(st==='w1')notify('곧 순서입니다',`${x.role}님, 다음 순서입니다. ${ROOM[x.g]} 앞에서 대기해 주세요.`,2);
+    else if(st==='hold')notify('결재 보류',`${NAME[x.g]} 일정으로 잠시 보류되었습니다.`,1);
+  }
+}
+
+/* ---------- 화면 ---------- */
+function render(){
+  const c=cur(G),ws=waits(G),tot=ws.reduce((s,w)=>s+ +w.mins,0),d=new Date();
+  document.querySelectorAll('#grp button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.g2===G));
+  $('date').textContent=`${d.getFullYear()}년 ${d.getMonth()+1}월 ${d.getDate()}일 (${'일월화수목금토'[d.getDay()]})`;
+  $('hWho').textContent=NAME[G];$('dTitle').textContent=NAME[G]+' 대기열';
+  $('hNow').innerHTML=c?`현재 <b>${esc(c.role)}님</b> 결재 중`:'현재 결재 중인 분이 없습니다';
+  $('sum').innerHTML=`<span>대기 <b>${ws.length}</b>건</span><span>전체 예상 <b>${tot}</b>분</span><span>완료 <b>${items.filter(x=>x.status==='done'&&x.g===G).length}</b>건</span>`;
+
+  if(!deskOpen){
+    $('deskBody').innerHTML=`<div class="lock"><span>부속실 담당자만 사용하는 화면입니다.</span><input id="pin" type="password" inputmode="numeric" placeholder="부속실 PIN"><button class="pri" data-g="pin">열기</button><span class="small" id="pinMsg"></span></div>`
+      +(ws.length?`<ol class="q">${ws.map((w,i)=>`<li><span class="n">${i+1}</span><span class="it"><b>${esc(w.role)}${w.urgent?'<span class="tag">긴급</span>':''}</b><span class="small">${esc(w.mins)}분 · ${hm(w.at)} 접수</span></span><span></span></li>`).join('')}</ol>`:'');
+  }else{
+    const ds=items.filter(x=>(x.status==='hold'||x.status==='done')&&x.g===G);
+    $('deskBody').innerHTML=`<div class="now">${c?`<div class="lab">지금 결재 중 · ${hm(c.called||c.at)} 입실</div><div class="t">${esc(c.title)}</div><div>${esc(c.role)} · 내선 ${esc(c.ext)} · 예상 ${esc(c.mins)}분</div>
+      <div class="acts"><button class="callbtn" data-g="next">완료하고 다음 호출</button><button data-g="fin">완료만</button></div>`
+      :`<div class="lab">결재 중인 건 없음</div><div class="acts"><button class="callbtn" data-g="next" ${ws.length?'':'disabled'}>다음 순서 호출</button></div>`}</div>
+      <ol class="q">${ws.length?ws.map((w,i)=>`<li><span class="n">${i+1}</span><span class="it"><b>${esc(w.title)}${w.urgent?'<span class="tag">긴급</span>':''}</b><span class="small">${esc(w.role)} · 내선 ${esc(w.ext)} · ${esc(w.mins)}분 · ${hm(w.at)} 접수</span></span>
+        <span class="mini"><button data-a="up" data-id="${esc(w.id)}" aria-label="위로">▲</button><button data-a="down" data-id="${esc(w.id)}" aria-label="아래로">▼</button><button data-a="call" data-id="${esc(w.id)}">호출</button><button data-a="hold" data-id="${esc(w.id)}">보류</button></span></li>`).join(''):'<li class="empty">대기 중인 결재가 없습니다.</li>'}</ol>
+      <h2 style="margin-top:24px;font-size:17px">보류·완료</h2>
+      <ol class="q">${ds.length?ds.map(w=>`<li><span class="n" style="font-size:14px">${w.status==='hold'?'보류':'완료'}</span><span class="it"><b>${esc(w.title)}</b><span class="small">${esc(w.role)} · 내선 ${esc(w.ext)}</span></span><span class="mini">${w.status==='hold'?`<button data-a="back" data-id="${esc(w.id)}">대기 재개</button>`:''}</span></li>`).join(''):'<li class="empty">아직 없습니다.</li>'}</ol>
+      <button data-g="lock" style="margin-top:18px">부속실 화면 잠그기</button>`;
+  }
+
+  const my=mine.map(id=>items.find(i=>i.id===id)).filter(x=>x&&x.status!=='cancel');
+  $('mine').innerHTML=my.length?my.map(x=>{
+    const head=`<div class="small">${NAME[x.g]} · ${esc(x.role)}님 · ${esc(x.title)}</div>`;
+    if(x.status==='wait'){const p=pos(x);return `<div class="mine">${head}<div style="margin-top:8px">내 앞 대기</div><div class="big">${p-1}<span style="font-size:20px">명</span></div><div>예상 대기 <b>약 ${eta(x)}분</b> · 현재 ${p}번째</div><div class="acts"><button data-a="cancel" data-id="${esc(x.id)}">접수 취소</button></div></div>`}
+    return `<div class="mine ${x.status==='now'?'go':''}">${head}<div class="big" style="font-size:30px;margin-top:8px">${{now:`지금 ${ROOM[x.g]}로 들어오세요`,hold:'보류 중 (재개 시 안내)',done:'결재 완료'}[x.status]}</div></div>`;
+  }).join(''):'<p class="small" style="margin-top:14px">오늘 접수한 결재가 없습니다.</p>';
+}
+
+/* ---------- 이벤트 ---------- */
+let view='desk';
+function show(v){view=v;document.querySelectorAll('section.col').forEach(s=>s.classList.toggle('on',s.id==='v-'+v));document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.v===v))}
+const hashV=()=>['apply','desk','mine'].includes(location.hash.slice(1))?location.hash.slice(1):'apply';
+window.addEventListener('hashchange',()=>show(hashV()));
+document.querySelector('.tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)location.hash=b.dataset.v});
+$('grp').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;G=b.dataset.g2;ls.set('gj-g',G);$('fG').value=G;render()});
+$('f').addEventListener('submit',e=>{e.preventDefault();unlock();
+  add({g:$('fG').value,role:$('fRole').value.trim(),title:$('fTitle').value.trim(),mins:+$('fMins').value,ext:$('fExt').value.trim(),urgent:$('fUrg').checked});
+  ls.set('gj-me',{role:$('fRole').value.trim(),ext:$('fExt').value.trim()});
+  $('fTitle').value='';$('fUrg').checked=false;location.hash='mine';
+});
+document.body.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.a){if(b.dataset.a==='cancel'||deskOpen)act(b.dataset.id,b.dataset.a);return}
+  if(b.dataset.g==='next')callNext();
+  if(b.dataset.g==='fin')Store.upd(finishMap(G,{}));
+  if(b.dataset.g==='lock'){deskOpen=false;ls.set('gj-desk',false);render()}
+  if(b.dataset.g==='pin'){if($('pin').value===String(window.DESK_PIN||'0000')){deskOpen=true;ls.set('gj-desk',true);render()}else $('pinMsg').textContent='PIN이 맞지 않습니다.'}
+});
+
+const me=ls.get('gj-me',null);if(me){$('fRole').value=me.role||'';$('fExt').value=me.ext||''}
+$('fG').value=G;show(hashV());renderNoti();
+Store.start(obj=>{items=Object.entries(obj).map(([id,v])=>({id,...v})).sort((a,b)=>a.ord-b.ord);checkMine();render()});
+setInterval(render,60000);
+}
+</script>
+</body>
+</html>

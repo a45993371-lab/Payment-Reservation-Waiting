@@ -1,0 +1,17 @@
+{
+  "rules": {
+    "queue": {
+      ".read": true,
+      ".indexOn": ["day"],
+      "$id": {
+        ".write": true,
+        ".validate": "newData.hasChildren(['g','role','title','status','ord','day']) || !newData.exists()",
+        "g": { ".validate": "newData.val() === 'c' || newData.val() === 'p'" },
+        "role": { ".validate": "newData.isString() && newData.val().length <= 20" },
+        "title": { ".validate": "newData.isString() && newData.val().length <= 60" },
+        "ext": { ".validate": "newData.isString() && newData.val().length <= 5" },
+        "status": { ".validate": "newData.val().matches(/^(wait|now|hold|done|cancel)$/)" }
+      }
+    }
+  }
+}
