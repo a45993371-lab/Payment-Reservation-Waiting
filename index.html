@@ -280,7 +280,7 @@ function notify(title,body,n){
 $('aOk').onclick=()=>{$('alert').classList.remove('on');clearInterval(flash);document.title='결재 대기'};
 // 다른 창에서 일하는 중(이 탭이 뒤에 있을 때)에는 윈도우 알림으로 띄우고, 누르면 이 탭으로 돌아옵니다.
 // 안드로이드 크롬은 new Notification()을 막으므로 서비스 워커로 띄웁니다(PC에서도 같은 방식 사용).
-let swReg=null,swErr='';const VER='12.14-e';
+let swReg=null,swErr='';const VER='12.14-f';
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').then(r=>{swReg=r;renderNoti();getPushToken()}).catch(e=>{swErr=e.message;renderNoti()});
 async function showNoti(title,body,sticky){
   if(!('Notification' in window)||Notification.permission!=='granted')return;
@@ -331,25 +331,39 @@ function checkMine(){
 }
 
 /* ---------- 재실/부재 ---------- */
-let pres={},absPick=null;
+let pres={},absPick=null,presMsg='';
+// absPick: 부재 입력 중인 임시값 {reason,memo} (저장 전까지 화면에만 보관)
 function renderPres(){
   const box=$('presBox');
   if(!deskOpen){box.innerHTML='';return}
-  if(document.activeElement&&document.activeElement.id==='pMemo')return;
-  const pr=pres[G]||{in:true},out=absPick!==null?true:pr.in===false,rs=absPick||pr.reason||'';
+  if(box.contains(document.activeElement)&&document.activeElement.tagName!=='BUTTON')return;
+  const pr=pres[G]||{in:true},editing=absPick!==null,out=editing||pr.in===false;
+  const d=editing?absPick:{reason:pr.reason||'연가',memo:pr.memo||''};
   box.innerHTML=`<div class="pbox"><b style="font-weight:400">${NAME[G]} 상태</b>
     <div class="seg"><button data-p="in" aria-pressed="${!out}">재실</button><button data-p="out" aria-pressed="${out}">부재</button></div>
-    ${out?`<div class="seg">${['연가','출장','기타'].map(r=>`<button data-r="${r}" aria-pressed="${rs===r}">${r}</button>`).join('')}</div>
-      <input id="pMemo" maxlength="30" placeholder="메모 (예: 15시 복귀, 외부 회의)" value="${esc(absPick!==null?'':pr.memo||'')}">
-      <span class="small">${pr.in===false?`${hm(pr.at||Date.now())} 부터 부재로 표시 중`:'사유를 누르면 부재로 저장됩니다.'}</span>`:`<span class="small">${pr.at?hm(pr.at)+' 부터 ':''}재실로 표시 중</span>`}</div>`;
+    ${out?`<label>부재 사유<select id="pReason">${['연가','출장','기타'].map(r=>`<option ${d.reason===r?'selected':''}>${r}</option>`).join('')}</select></label>
+      <label id="pMemoL">${d.reason==='기타'?'사유 입력':'메모 (선택)'}<input id="pMemo" maxlength="30" placeholder="${d.reason==='기타'?'예: 외부 회의, 교육 참석':'예: 15시 복귀'}" value="${esc(d.memo)}"></label>
+      <button class="pri" data-p="save">저장</button>
+      <span class="small">${pr.in===false&&!editing?`${hm(pr.at||Date.now())}부터 부재(${esc(pr.reason||'')})로 표시 중 · 바꾸려면 수정 후 저장`:'저장을 눌러야 직원 화면에 표시됩니다.'}</span>`
+    :`<span class="small">${pr.at?hm(pr.at)+'부터 ':''}재실로 표시 중</span>`}
+    ${presMsg?`<span class="warn">${esc(presMsg)}</span>`:''}</div>`;
 }
-function savePres(o){absPick=null;Store.setPres(G,{...o,at:Date.now()})}
+function savePres(o){
+  presMsg='';const r=Store.setPres(G,{...o,at:Date.now()});
+  if(r&&r.then)r.then(()=>{absPick=null;presMsg='';renderPres();render()}).catch(e=>{presMsg='저장 실패: Firebase 규칙을 새로 게시했는지 확인해 주세요 ('+e.message+')';renderPres()});
+  else{absPick=null;render()}
+}
 document.addEventListener('click',e=>{const b=e.target.closest('#presBox button');if(!b)return;
-  if(b.dataset.p==='in')savePres({in:true,reason:'',memo:''});
-  if(b.dataset.p==='out'){absPick=(pres[G]||{}).in===false?null:'';renderPres()}
-  if(b.dataset.r)savePres({in:false,reason:b.dataset.r,memo:($('pMemo')?.value||'').trim()});
+  if(b.dataset.p==='in'){absPick=null;savePres({in:true,reason:'',memo:''})}
+  if(b.dataset.p==='out'){const pr=pres[G]||{};absPick={reason:pr.in===false?pr.reason||'연가':'연가',memo:pr.in===false?pr.memo||'':''};presMsg='';renderPres()}
+  if(b.dataset.p==='save'){
+    const reason=$('pReason').value,memo=$('pMemo').value.trim();
+    if(reason==='기타'&&!memo){presMsg='기타 사유를 입력해 주세요.';absPick={reason,memo};renderPres();return}
+    absPick={reason,memo};savePres({in:false,reason,memo});
+  }
 });
-document.addEventListener('change',e=>{if(e.target.id==='pMemo'){const pr=pres[G]||{};if(pr.in===false)savePres({in:false,reason:pr.reason||'기타',memo:e.target.value.trim()})}});
+document.addEventListener('change',e=>{if(e.target.id==='pReason'){const prev=absPick?absPick.reason:'',nv=e.target.value;absPick={reason:nv,memo:(prev==='기타')!==(nv==='기타')?'':$('pMemo').value};$('pReason').blur();renderPres()}});
+document.addEventListener('input',e=>{if(e.target.id==='pMemo'&&absPick)absPick.memo=e.target.value});
 
 /* ---------- 화면 ---------- */
 function render(){
