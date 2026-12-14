@@ -221,8 +221,8 @@ function beep(n){
   if(ac&&ac.state==='running'){for(let i=0;i<n;i++)chime(ac.currentTime+i*1.2);return}
   let k=0;const play=()=>{au.currentTime=0;au.volume=1;au.play().then(()=>{if(++k<n)setTimeout(play,1200)}).catch(()=>$('sndbar').classList.add('on'))};play();
 }
-function toast(msg,n){beep(n);const d=document.createElement('div');d.textContent=msg;$('toast').appendChild(d);setTimeout(()=>d.remove(),8000);
-  osNoti('결재 대기',msg,false)}
+function toast(msg,n,title){beep(n);const d=document.createElement('div');d.textContent=(title?title+' · ':'')+msg;$('toast').appendChild(d);setTimeout(()=>d.remove(),8000);
+  osNoti(title||'결재 대기',msg,!!title)}
 let flash;
 function notify(title,body,n){
   beep(n);$('aT').textContent=title;$('aB').textContent=body;$('alert').classList.add('on');
@@ -244,10 +244,16 @@ function renderNoti(){const p=('Notification' in window)?Notification.permission
   $('notiBtn').textContent=p==='granted'?'🔔 알림 켜짐 (눌러서 테스트)':'🔔 알림 켜기';
   const bar=$('notibar');bar.classList.toggle('on',p!=='granted');
   bar.textContent=p==='denied'?'🔕 알림이 차단되어 있어요. 주소창 왼쪽 아이콘 → 알림 → 허용으로 바꾼 뒤 새로고침해 주세요.':p==='none'?'이 브라우저는 알림을 지원하지 않아요. 크롬이나 엣지를 써 주세요.':'🔔 다른 창에서 일할 때도 알림을 받으려면 여기를 눌러 [허용]을 선택해 주세요';}
-let deskSeen=null;
-function checkDesk(){
+let deskSeen=null,deskUnread=0,dflash;
+// 부속실 탭이 뒤에 있을 때: 탭 제목을 깜빡여 새 접수 건수를 보여 주고, 화면으로 돌아오면 멈춥니다.
+function deskFlash(){if(document.hasFocus()&&!document.hidden){deskUnread=0;return}clearInterval(dflash);let k=0;dflash=setInterval(()=>{document.title=(k++%2)?'결재 대기':`🔔 새 접수 ${deskUnread}건`},900)}
+function deskSeenNow(){deskUnread=0;clearInterval(dflash);if(!$('alert').classList.contains('on'))document.title='결재 대기'}
+window.addEventListener('focus',deskSeenNow);document.addEventListener('visibilitychange',()=>{if(!document.hidden)deskSeenNow()});
+// 부속실 화면이 열려 있는 동안 브라우저가 이 탭을 재우지(절전) 않도록 잠금을 잡아 둡니다.
+let keep=false;function keepAwake(){if(keep||!deskOpen||!navigator.locks)return;keep=true;navigator.locks.request('gj-desk-awake',()=>new Promise(()=>{})).catch(()=>{keep=false})}
+function checkDesk(){keepAwake();
   const ids=new Set(items.filter(x=>x.status==='wait').map(x=>x.id));
-  if(deskSeen&&deskOpen){for(const x of items){if(x.status==='wait'&&!deskSeen.has(x.id)&&!mine.includes(x.id))toast(`새 결재 접수 · ${NAME[x.g]} · ${x.role} · ${x.title}${x.urgent?' (긴급)':''}`,1)}}
+  if(deskSeen&&deskOpen){for(const x of items){if(x.status==='wait'&&!deskSeen.has(x.id)&&!mine.includes(x.id)){toast(`${NAME[x.g]} · ${x.role} · ${x.title}${x.urgent?' (긴급)':''}`,2,'새 결재 접수');deskUnread++;deskFlash()}}}
   deskSeen=new Set([...(deskSeen||[]),...ids]);
 }
 function checkMine(){
