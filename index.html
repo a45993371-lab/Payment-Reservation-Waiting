@@ -78,9 +78,12 @@ ol.q li{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;alig
 @keyframes tin{from{opacity:0;transform:translateY(8px)}}
 .sndbar{display:none;background:var(--red);color:#fff;text-align:center;padding:8px;font-size:14px;cursor:pointer}
 .sndbar.on{display:block}
+.notibar{display:none;background:var(--slate);color:#fff;text-align:center;padding:8px;font-size:14px;cursor:pointer}
+.notibar.on{display:block}
 </style>
 </head>
 <body>
+<div class="notibar" id="notibar"></div>
 <div class="sndbar" id="sndbar">🔈 소리 알림을 켜려면 화면 아무 곳이나 한 번 눌러 주세요</div>
 <header>
   <div class="top"><span><span class="tab0">결재 대기</span><span class="mode" id="mode"></span></span>
@@ -214,16 +217,28 @@ function beep(n){
   let k=0;const play=()=>{au.currentTime=0;au.volume=1;au.play().then(()=>{if(++k<n)setTimeout(play,1200)}).catch(()=>$('sndbar').classList.add('on'))};play();
 }
 function toast(msg,n){beep(n);const d=document.createElement('div');d.textContent=msg;$('toast').appendChild(d);setTimeout(()=>d.remove(),8000);
-  try{if('Notification' in window&&Notification.permission==='granted')new Notification('결재 대기',{body:msg,tag:'gj-t'+Date.now()})}catch(e){}}
+  osNoti('결재 대기',msg,false)}
 let flash;
 function notify(title,body,n){
   beep(n);$('aT').textContent=title;$('aB').textContent=body;$('alert').classList.add('on');
-  try{if('Notification' in window&&Notification.permission==='granted')new Notification(title,{body,tag:'gj'})}catch(e){}
+  osNoti(title,body,true);
   clearInterval(flash);let k=0;flash=setInterval(()=>{document.title=(k++%2)?'결재 대기':'🔔 '+title},800);
 }
 $('aOk').onclick=()=>{$('alert').classList.remove('on');clearInterval(flash);document.title='결재 대기'};
-$('notiBtn').onclick=async()=>{unlock();try{if('Notification' in window)await Notification.requestPermission()}catch(e){}beep(1);renderNoti()};
-function renderNoti(){const p=('Notification' in window)?Notification.permission:'none';$('notiBtn').textContent=p==='granted'?'🔔 알림 켜짐 (소리 테스트)':'🔔 알림 켜기';}
+// 다른 창에서 일하는 중(이 탭이 뒤에 있을 때)에는 윈도우 알림으로 띄우고, 누르면 이 탭으로 돌아옵니다.
+function osNoti(title,body,sticky){
+  if(document.hasFocus()&&!document.hidden)return;
+  try{if(!('Notification' in window)||Notification.permission!=='granted')return;
+    const n=new Notification(title,{body,tag:'gj-'+Date.now(),requireInteraction:sticky});
+    n.onclick=()=>{window.focus();n.close()}}catch(e){}
+}
+async function askNoti(){unlock();try{if('Notification' in window&&Notification.permission==='default')await Notification.requestPermission()}catch(e){}beep(1);renderNoti();
+  try{if(Notification.permission==='granted')new Notification('알림이 켜졌습니다',{body:'다른 창에서 일할 때도 이렇게 알려 드립니다.',tag:'gj-test'})}catch(e){}}
+$('notiBtn').onclick=askNoti;$('notibar').onclick=askNoti;
+function renderNoti(){const p=('Notification' in window)?Notification.permission:'none';
+  $('notiBtn').textContent=p==='granted'?'🔔 알림 켜짐 (눌러서 테스트)':'🔔 알림 켜기';
+  const bar=$('notibar');bar.classList.toggle('on',p!=='granted');
+  bar.textContent=p==='denied'?'🔕 알림이 차단되어 있어요. 주소창 왼쪽 아이콘 → 알림 → 허용으로 바꾼 뒤 새로고침해 주세요.':p==='none'?'이 브라우저는 알림을 지원하지 않아요. 크롬이나 엣지를 써 주세요.':'🔔 다른 창에서 일할 때도 알림을 받으려면 여기를 눌러 [허용]을 선택해 주세요';}
 let deskSeen=null;
 function checkDesk(){
   const ids=new Set(items.filter(x=>x.status==='wait').map(x=>x.id));
