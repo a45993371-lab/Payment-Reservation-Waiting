@@ -45,6 +45,7 @@ header h1{font-size:clamp(30px,4vw,42px);margin:4px 0 0}
 .seg button{border-radius:999px;min-width:64px}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .warn{color:var(--red);font-size:14px;margin-top:8px}
+.note{margin-top:4px;font-size:14px;color:var(--slate)}
 .pline{margin-top:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:15px}
 .pline .pres{margin-top:0}
 .pline button{min-height:36px;padding:0 12px;font-size:14px;margin-left:auto}
@@ -121,11 +122,11 @@ ol.q li{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;alig
 
 <main>
 <section class="col" id="v-apply">
-  <h2>결재 접수</h2>
+  <h2><span id="fWho">청장님</span> 결재 접수</h2>
   <form id="f">
-    <label>결재 대상<select id="fG"><option value="c">청장님</option><option value="p">판정관님</option></select></label>
-    <label>직책<input id="fRole" required maxlength="20" placeholder="예: 홍보담당, 성과계장"></label>
+    <label>직책(성함)<input id="fRole" required maxlength="20" placeholder="예: 홍보담당(홍길동)"></label>
     <label>결재 건명<input id="fTitle" required maxlength="60" placeholder="예: 2027년 상반기 교육계획(안)"></label>
+    <label>기타(요청사항)<input id="fNote" maxlength="40" placeholder="예: 호출 시 연락 주세요"></label>
     <div class="row2">
       <label>예상 소요(분)<select id="fMins"><option>5</option><option selected>10</option><option>15</option><option>20</option><option>30</option></select></label>
       <label>내선번호<input id="fExt" required inputmode="numeric" pattern="[0-9]{3,5}" maxlength="5" placeholder="예: 1234"></label>
@@ -283,7 +284,7 @@ function notify(title,body,n){
 $('aOk').onclick=()=>{$('alert').classList.remove('on');clearInterval(flash);document.title='결재 대기'};
 // 다른 창에서 일하는 중(이 탭이 뒤에 있을 때)에는 윈도우 알림으로 띄우고, 누르면 이 탭으로 돌아옵니다.
 // 안드로이드 크롬은 new Notification()을 막으므로 서비스 워커로 띄웁니다(PC에서도 같은 방식 사용).
-let swReg=null,swErr='';const VER='12.14-g';
+let swReg=null,swErr='';const VER='12.14-h';
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').then(r=>{swReg=r;renderNoti();getPushToken()}).catch(e=>{swErr=e.message;renderNoti()});
 async function showNoti(title,body,sticky){
   if(!('Notification' in window)||Notification.permission!=='granted')return;
@@ -379,7 +380,7 @@ function render(){
   const c=cur(G),ws=waits(G),tot=ws.reduce((s,w)=>s+ +w.mins,0),d=new Date();
   document.querySelectorAll('#grp button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.g2===G));
   $('date').textContent=`${d.getFullYear()}년 ${d.getMonth()+1}월 ${d.getDate()}일 (${'일월화수목금토'[d.getDay()]})`;
-  $('hWho').textContent=NAME[G];$('dTitle').textContent=NAME[G]+' 대기열';
+  $('hWho').textContent=NAME[G];$('fWho').textContent=NAME[G];$('dTitle').textContent=NAME[G]+' 대기열';
   {const pr=pres[G]||{in:true},hp=$('hPres');hp.className='pres '+(pr.in!==false?'in':'out');
    hp.textContent=pr.in!==false?'● 재실 중':`○ 부재 · ${pr.reason||'기타'}${pr.memo?' · '+pr.memo:''}`;
    document.querySelectorAll('#grp button').forEach(b=>{const p=pres[b.dataset.g2]||{in:true};b.innerHTML=`${NAME[b.dataset.g2]}<i class="dot ${p.in!==false?'on':''}"></i>`});}
@@ -392,10 +393,10 @@ function render(){
       +(ws.length?`<ol class="q">${ws.map((w,i)=>`<li><span class="n">${i+1}</span><span class="it"><b>${esc(w.role)}${w.urgent?'<span class="tag">긴급</span>':''}</b><span class="small">${esc(w.mins)}분 · ${hm(w.at)} 접수</span></span><span></span></li>`).join('')}</ol>`:'');
   }else{
     const ds=items.filter(x=>(x.status==='hold'||x.status==='done')&&x.g===G);
-    const absent=(pres[G]||{}).in===false;$('deskBody').innerHTML=`${absent?`<p class="warn">지금 ${NAME[G]} 부재 중으로 표시되어 있어요. 호출 전에 재실 여부를 확인하세요.</p>`:''}<div class="now">${c?`<div class="lab">지금 결재 중 · ${hm(c.called||c.at)} 입실</div><div class="t">${esc(c.title)}</div><div>${esc(c.role)} · 내선 ${esc(c.ext)} · 예상 ${esc(c.mins)}분</div>
+    const absent=(pres[G]||{}).in===false;$('deskBody').innerHTML=`${absent?`<p class="warn">지금 ${NAME[G]} 부재 중으로 표시되어 있어요. 호출 전에 재실 여부를 확인하세요.</p>`:''}<div class="now">${c?`<div class="lab">지금 결재 중 · ${hm(c.called||c.at)} 입실</div><div class="t">${esc(c.title)}</div><div>${esc(c.role)} · 내선 ${esc(c.ext)} · 예상 ${esc(c.mins)}분</div>${c.note?`<div class="note">요청: ${esc(c.note)}</div>`:''}
       <div class="acts"><button data-g="recall">재호출</button><button class="callbtn" data-g="next" ${ws.length?'':'disabled'}>다음 호출</button><button data-g="fin">완료</button></div>`
       :`<div class="lab">호출 대기</div><div class="t">${ws.length?`다음: ${esc(ws[0].role)} · ${esc(ws[0].title)}`:'대기 중인 결재가 없습니다'}</div><div class="acts"><button class="callbtn" data-g="next" ${ws.length?'':'disabled'}>다음 순서 호출</button></div>`}</div>
-      <ol class="q">${ws.length?ws.map((w,i)=>`<li><span class="n">${i+1}</span><span class="it"><b>${esc(w.title)}${w.urgent?'<span class="tag">긴급</span>':''}</b><span class="small">${esc(w.role)} · 내선 ${esc(w.ext)} · ${esc(w.mins)}분 · ${hm(w.at)} 접수</span></span>
+      <ol class="q">${ws.length?ws.map((w,i)=>`<li><span class="n">${i+1}</span><span class="it"><b>${esc(w.title)}${w.urgent?'<span class="tag">긴급</span>':''}</b><span class="small">${esc(w.role)} · 내선 ${esc(w.ext)} · ${esc(w.mins)}분 · ${hm(w.at)} 접수</span>${w.note?`<span class="note" style="display:block">요청: ${esc(w.note)}</span>`:''}</span>
         <span class="mini"><button data-a="up" data-id="${esc(w.id)}" aria-label="위로">▲</button><button data-a="down" data-id="${esc(w.id)}" aria-label="아래로">▼</button><button data-a="call" data-id="${esc(w.id)}">호출</button><button data-a="hold" data-id="${esc(w.id)}">보류</button></span></li>`).join(''):'<li class="empty">대기 중인 결재가 없습니다.</li>'}</ol>
       <h2 style="margin-top:24px;font-size:17px">보류·완료</h2>
       <ol class="q">${ds.length?ds.map(w=>`<li><span class="n" style="font-size:14px">${w.status==='hold'?'보류':'완료'}</span><span class="it"><b>${esc(w.title)}</b><span class="small">${esc(w.role)} · 내선 ${esc(w.ext)}</span></span><span class="mini">${w.status==='hold'?`<button data-a="back" data-id="${esc(w.id)}">대기 재개</button>`:''}</span></li>`).join(''):'<li class="empty">아직 없습니다.</li>'}</ol>
@@ -416,12 +417,13 @@ function show(v){view=v;document.querySelectorAll('section.col').forEach(s=>s.cl
 const hashV=()=>['apply','desk','mine'].includes(location.hash.slice(1))?location.hash.slice(1):'apply';
 window.addEventListener('hashchange',()=>show(hashV()));
 document.querySelector('.tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)location.hash=b.dataset.v});
-$('grp').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;G=b.dataset.g2;absPick=null;presOpen=false;ls.set('gj-g',G);$('fG').value=G;render()});
-$('f').addEventListener('submit',e=>{e.preventDefault();unlock();const nPos=waits($('fG').value).filter(w=>!($('fUrg').checked)||w.urgent).length+1;
-  add({g:$('fG').value,role:$('fRole').value.trim(),title:$('fTitle').value.trim(),mins:+$('fMins').value,ext:$('fExt').value.trim(),urgent:$('fUrg').checked});
+$('grp').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;G=b.dataset.g2;absPick=null;presOpen=false;ls.set('gj-g',G);render()});
+$('f').addEventListener('submit',e=>{e.preventDefault();unlock();const nPos=waits(G).filter(w=>!($('fUrg').checked)||w.urgent).length+1;
+  const note=$('fNote').value.trim();
+  add({g:G,...(note?{note}:{}),role:$('fRole').value.trim(),title:$('fTitle').value.trim(),mins:+$('fMins').value,ext:$('fExt').value.trim(),urgent:$('fUrg').checked});
   ls.set('gj-me',{role:$('fRole').value.trim(),ext:$('fExt').value.trim()});
-  {const g=$('fG').value,n=nPos;notify('접수되었습니다',`${NAME[g]} 결재 대기 ${n}번째로 등록되었습니다. 차례가 되면 소리와 팝업으로 알려 드립니다.`,1)}
-  $('fTitle').value='';$('fUrg').checked=false;location.hash='mine';
+  {const g=G,n=nPos;notify('접수되었습니다',`${NAME[g]} 결재 대기 ${n}번째로 등록되었습니다. 차례가 되면 소리와 팝업으로 알려 드립니다.`,1)}
+  $('fTitle').value='';$('fNote').value='';$('fUrg').checked=false;location.hash='mine';
 });
 document.body.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
   if(b.dataset.a){if(b.dataset.a==='cancel'||deskOpen)act(b.dataset.id,b.dataset.a);return}
@@ -433,7 +435,7 @@ document.body.addEventListener('click',e=>{const b=e.target.closest('button');if
 });
 
 const me=ls.get('gj-me',null);if(me){$('fRole').value=me.role||'';$('fExt').value=me.ext||''}
-$('fG').value=G;show(hashV());renderNoti();$('sndbar').classList.add('on');
+show(hashV());renderNoti();$('sndbar').classList.add('on');
 Store.presence(o=>{pres=o||{};render()});
 Store.start(obj=>{items=Object.entries(obj).map(([id,v])=>({id,...v})).sort((a,b)=>a.ord-b.ord);checkMine();checkDesk();render()});
 setInterval(render,60000);
