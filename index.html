@@ -130,6 +130,7 @@ ol.q li{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;alig
 <section class="col" id="v-mine">
   <h2>내 순서</h2>
   <button id="notiBtn" style="margin-top:12px">🔔 알림 켜기</button>
+  <p class="small" id="diag"></p>
   <div id="mine"></div>
 </section>
 </main>
@@ -140,6 +141,7 @@ ol.q li{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;alig
 <script src="firebase-config.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 <script>
 {
 const NAME={c:'청장님',p:'판정관님'},ROOM={c:'청장실',p:'판정관실'};
@@ -152,9 +154,11 @@ const ls={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.par
 
 /* ---------- 저장소: Firebase가 설정되면 실시간 공유, 아니면 이 브라우저 체험 모드 ---------- */
 const CFG=window.FIREBASE_CONFIG;
+const PUSH=window.PUSH||{};let messaging=null,pushErr='';
 let Store;
 if(CFG&&CFG.databaseURL&&window.firebase){
   firebase.initializeApp(CFG);
+  try{if(PUSH.vapidKey&&firebase.messaging&&firebase.messaging.isSupported())messaging=firebase.messaging()}catch(e){pushErr=e.message}
   const ref=firebase.database().ref('queue');
   Store={live:true,
     start(cb){ref.orderByChild('day').equalTo(today()).on('value',s=>cb(s.val()||{}),e=>{$('mode').textContent='연결 오류: '+e.message})},
@@ -183,14 +187,15 @@ function add(d){
   const ws=waits(d.g),all=items.filter(x=>x.g===d.g);
   let ord=(all.length?Math.max(...all.map(x=>x.ord)):0)+1;
   if(d.urgent){const k=ws.findIndex(w=>!w.urgent);if(k>=0){const prev=k>0?ws[k-1].ord:ws[k].ord-1;ord=(prev+ws[k].ord)/2}}
-  const id=Store.push({...d,status:'wait',ord,day:today(),at:Date.now()});
+  const tok=ls.get('gj-push','');
+  const id=Store.push({...d,status:'wait',ord,day:today(),at:Date.now(),...(tok?{push:tok}:{})});
   mine.push(id);ls.set('gj-mine-'+today(),mine);checkMine();
 }
 function finishMap(g,m){const c=cur(g);if(c){m[c.id+'/status']='done';m[c.id+'/end']=Date.now()}return m}
-function callNext(){const m=finishMap(G,{});const n=waits(G)[0];if(n){m[n.id+'/status']='now';m[n.id+'/called']=Date.now()}Store.upd(m)}
+function callNext(){deskAfter(G);const m=finishMap(G,{});const n=waits(G)[0];if(n){m[n.id+'/status']='now';m[n.id+'/called']=Date.now()}Store.upd(m)}
 function act(id,a){
   const x=items.find(i=>i.id===id);if(!x)return;
-  const ws=waits(x.g),i=ws.indexOf(x),m={};
+  deskAfter(x.g);const ws=waits(x.g),i=ws.indexOf(x),m={};
   if(a==='up'&&i>0){m[x.id+'/ord']=ws[i-1].ord;m[ws[i-1].id+'/ord']=x.ord}
   if(a==='down'&&i>=0&&i<ws.length-1){m[x.id+'/ord']=ws[i+1].ord;m[ws[i+1].id+'/ord']=x.ord}
   if(a==='hold')m[x.id+'/status']='hold';
@@ -198,6 +203,32 @@ function act(id,a){
   if(a==='call'){finishMap(x.g,m);m[x.id+'/status']='now';m[x.id+'/called']=Date.now()}
   if(a==='cancel')m[x.id+'/status']='cancel';
   if(Object.keys(m).length)Store.upd(m);
+}
+
+/* ---------- 휴대폰 푸시: 순서가 바뀐 직원에게 발송 서버로 알림 요청 ---------- */
+function pushTo(x,title,body,kind){
+  if(!x||!x.push||!PUSH.url||!PUSH.key)return;
+  fetch(PUSH.url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({key:PUSH.key,token:x.push,title,body,kind})}).catch(()=>{});
+}
+// 부속실(또는 취소한 직원)이 버튼을 누른 직후, 바뀐 상태를 비교해 해당 직원에게만 푸시를 보냅니다.
+function deskAfter(g){
+  const snap={now:cur(g)?.id,first:waits(g)[0]?.id,st:Object.fromEntries(items.filter(x=>x.g===g).map(x=>[x.id,x.status]))};
+  setTimeout(()=>{
+    const c=cur(g),f=waits(g)[0];
+    if(c&&c.id!==snap.now)pushTo(c,`지금 ${ROOM[g]}로 들어오세요`,`${c.role}님 · ${c.title}`,'call');
+    if(f&&f.id!==snap.first)pushTo(f,'곧 순서입니다',`${f.role}님, 다음 순서입니다. ${ROOM[g]} 앞에서 대기해 주세요.`,'next');
+    for(const x of items)if(x.g===g&&x.status==='hold'&&snap.st[x.id]==='wait')pushTo(x,'결재 보류',`${NAME[g]} 일정으로 잠시 보류되었습니다.`,'hold');
+  },500);
+}
+async function getPushToken(){
+  if(!messaging||!('Notification' in window)||Notification.permission!=='granted')return;
+  try{
+    const reg=swReg||await navigator.serviceWorker.ready;
+    const t=await messaging.getToken({vapidKey:PUSH.vapidKey,serviceWorkerRegistration:reg});
+    if(t){const old=ls.get('gj-push','');ls.set('gj-push',t);pushErr='';
+      const m={};for(const id of mine){const x=items.find(i=>i.id===id);if(x&&x.push!==t)m[id+'/push']=t}
+      if(Object.keys(m).length)Store.upd(m);if(t!==old)renderNoti()}
+  }catch(e){pushErr=e.message;renderNoti()}
 }
 
 /* ---------- 알림(소리·팝업·브라우저 알림) ---------- */
@@ -233,8 +264,8 @@ function notify(title,body,n){
 $('aOk').onclick=()=>{$('alert').classList.remove('on');clearInterval(flash);document.title='결재 대기'};
 // 다른 창에서 일하는 중(이 탭이 뒤에 있을 때)에는 윈도우 알림으로 띄우고, 누르면 이 탭으로 돌아옵니다.
 // 안드로이드 크롬은 new Notification()을 막으므로 서비스 워커로 띄웁니다(PC에서도 같은 방식 사용).
-let swReg=null;
-if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').then(r=>{swReg=r}).catch(()=>{});
+let swReg=null,swErr='';const VER='12.14-d';
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').then(r=>{swReg=r;renderNoti();getPushToken()}).catch(e=>{swErr=e.message;renderNoti()});
 async function showNoti(title,body,sticky){
   if(!('Notification' in window)||Notification.permission!=='granted')return;
   const opt={body,tag:'gj-'+Date.now(),requireInteraction:sticky,icon:'icons/icon-192.png',badge:'icons/icon-192.png',vibrate:[300,120,300,120,300]};
@@ -245,10 +276,11 @@ function osNoti(title,body,sticky){
   if(document.hasFocus()&&!document.hidden)return;
   showNoti(title,body,sticky);
 }
-async function askNoti(){unlock();try{if('Notification' in window&&Notification.permission==='default')await Notification.requestPermission()}catch(e){}beep(1);renderNoti();
+async function askNoti(){unlock();try{if('Notification' in window&&Notification.permission==='default')await Notification.requestPermission()}catch(e){}beep(1);renderNoti();getPushToken();
   showNoti('알림이 켜졌습니다','다른 창에서 일하거나 앱을 내려 두어도 이렇게 알려 드립니다.',false)}
 $('notiBtn').onclick=askNoti;$('notibar').onclick=askNoti;
 function renderNoti(){const p=('Notification' in window)?Notification.permission:'none';
+  $('diag').textContent=`알림 권한: ${{granted:'허용됨',denied:'차단됨',default:'아직 안 정함',none:'지원 안 함'}[p]} · 알림 엔진: ${swReg?'준비됨':swErr?'오류('+swErr+')':'준비 중'} · 휴대폰 푸시: ${!PUSH.vapidKey?'미설정':ls.get('gj-push','')?'연결됨':pushErr?'오류('+pushErr+')':'대기'} · 버전 ${VER}`;
   $('notiBtn').textContent=p==='granted'?'🔔 알림 켜짐 (눌러서 테스트)':'🔔 알림 켜기';
   const bar=$('notibar');bar.classList.toggle('on',p!=='granted');
   bar.textContent=p==='denied'?'🔕 알림이 차단되어 있어요. 주소창 왼쪽 아이콘 → 알림 → 허용으로 바꾼 뒤 새로고침해 주세요.':p==='none'?'이 브라우저는 알림을 지원하지 않아요. 크롬이나 엣지를 써 주세요.':'🔔 다른 창에서 일할 때도 알림을 받으려면 여기를 눌러 [허용]을 선택해 주세요';}
@@ -331,7 +363,7 @@ document.body.addEventListener('click',e=>{const b=e.target.closest('button');if
   if(b.dataset.a){if(b.dataset.a==='cancel'||deskOpen)act(b.dataset.id,b.dataset.a);return}
   if(b.dataset.g==='next')callNext();
   if(b.dataset.g==='fin')Store.upd(finishMap(G,{}));
-  if(b.dataset.g==='recall'){const c=cur(G);if(c)Store.upd({[c.id+'/recall']:Date.now()});toast(`${c?c.role:''}님을 다시 호출했습니다`,0)}
+  if(b.dataset.g==='recall'){const c=cur(G);if(c){Store.upd({[c.id+'/recall']:Date.now()});pushTo(c,'다시 호출합니다',`${c.role}님, ${ROOM[c.g]}로 들어와 주세요 · ${c.title}`,'recall')}toast(`${c?c.role:''}님을 다시 호출했습니다`,0)}
   if(b.dataset.g==='lock'){deskOpen=false;ls.set('gj-desk',false);render()}
   if(b.dataset.g==='pin'){if($('pin').value===String(window.DESK_PIN||'0000')){deskOpen=true;ls.set('gj-desk',true);render()}else $('pinMsg').textContent='PIN이 맞지 않습니다.'}
 });
