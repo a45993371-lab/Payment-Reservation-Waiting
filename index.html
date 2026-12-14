@@ -92,7 +92,7 @@ ol.q li{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;alig
 .alert.on{display:grid}
 .alert div{background:var(--bg);border-radius:24px;padding:28px;max-width:420px;width:100%;text-align:center}
 .alert h2{font-size:30px;color:var(--red);margin-bottom:8px}
-#aB{white-space:pre-line;text-align:left;display:inline-block}
+#aB{white-space:pre-line;text-align:center;line-height:1.7;margin:12px 0 18px}
 .toast{position:fixed;right:16px;bottom:16px;display:grid;gap:8px;z-index:8;max-width:min(360px,calc(100vw - 32px))}
 .toast div{background:var(--ink);color:var(--bg);border-radius:16px;padding:12px 16px;box-shadow:0 6px 20px rgba(0,0,0,.25);animation:tin .25s ease-out}
 @keyframes tin{from{opacity:0;transform:translateY(8px)}}
@@ -235,9 +235,9 @@ function deskAfter(g){
   const snap={now:cur(g)?.id,first:waits(g)[0]?.id,st:Object.fromEntries(items.filter(x=>x.g===g).map(x=>[x.id,x.status]))};
   setTimeout(()=>{
     const c=cur(g),f=waits(g)[0];
-    if(c&&c.id!==snap.now)pushTo(c,`지금 ${ROOM[g]}로 들어오세요`,`${c.role}님 · ${c.title}`,'call');
-    if(f&&f.id!==snap.first)pushTo(f,'곧 순서입니다',`${f.role}님, 다음 순서입니다. ${ROOM[g]} 앞에서 대기해 주세요.`,'next');
-    for(const x of items)if(x.g===g&&x.status==='hold'&&snap.st[x.id]==='wait')pushTo(x,'결재 보류',`${NAME[g]} 일정으로 잠시 보류되었습니다.`,'hold');
+    if(c&&c.id!==snap.now)pushTo(c,`지금 ${ROOM[g]}로 들어오세요`,`${c.role}님, 결재 순서입니다.\n${ROOM[g]}로 들어와 주세요.`,'call');
+    if(f&&f.id!==snap.first)pushTo(f,'곧 순서입니다',`${f.role}님, 다음 순서입니다.\n${ROOM[g]} 앞에서 대기해 주세요.`,'next');
+    for(const x of items)if(x.g===g&&x.status==='hold'&&snap.st[x.id]==='wait')pushTo(x,'결재 보류',`${x.role}님, ${NAME[g]} 일정으로 결재가 보류되었습니다.\n재개되면 다시 알려 드립니다.`,'hold');
   },500);
 }
 async function getPushToken(){
@@ -276,15 +276,17 @@ function beep(n){
 function toast(msg,n,title){beep(n);const d=document.createElement('div');d.textContent=(title?title+' · ':'')+msg;$('toast').appendChild(d);setTimeout(()=>d.remove(),8000);
   osNoti(title||'결재 대기',msg,!!title)}
 let flash;
+let alertPri=0;
 function notify(title,body,n){
-  beep(n);try{navigator.vibrate&&navigator.vibrate([300,120,300,120,300])}catch(e){}$('alert').dataset.kind='staff';$('aT').textContent=title;$('aB').textContent=body;$('alert').classList.add('on');
+  if($('alert').classList.contains('on')&&$('alert').dataset.kind==='staff'&&n<alertPri){beep(1);return}
+  alertPri=n;beep(n);try{navigator.vibrate&&navigator.vibrate([300,120,300,120,300])}catch(e){}$('alert').dataset.kind='staff';$('aT').textContent=title;$('aB').textContent=body;$('alert').classList.add('on');
   osNoti(title,body,true);
   clearInterval(flash);let k=0;flash=setInterval(()=>{document.title=(k++%2)?'결재 대기':'🔔 '+title},800);
 }
-$('aOk').onclick=()=>{$('alert').classList.remove('on');clearInterval(flash);document.title='결재 대기'};
+$('aOk').onclick=()=>{alertPri=0;$('alert').classList.remove('on');clearInterval(flash);document.title='결재 대기'};
 // 다른 창에서 일하는 중(이 탭이 뒤에 있을 때)에는 윈도우 알림으로 띄우고, 누르면 이 탭으로 돌아옵니다.
 // 안드로이드 크롬은 new Notification()을 막으므로 서비스 워커로 띄웁니다(PC에서도 같은 방식 사용).
-let swReg=null,swErr='';const VER='12.14-h';
+let swReg=null,swErr='';const VER='12.14-i';
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').then(r=>{swReg=r;renderNoti();getPushToken()}).catch(e=>{swErr=e.message;renderNoti()});
 async function showNoti(title,body,sticky){
   if(!('Notification' in window)||Notification.permission!=='granted')return;
@@ -328,9 +330,9 @@ function checkMine(){
   for(const id of mine){const x=items.find(i=>i.id===id);if(!x)continue;
     const st=x.status==='wait'?'w'+pos(x):x.status==='now'?'now'+(x.recall||''):x.status,old=seen[id];seen[id]=st;
     if(old===undefined||old===st)continue;
-    if(st.startsWith('now'))notify(x.recall&&old.startsWith('now')?`다시 호출합니다`:`지금 ${ROOM[x.g]}로 들어오세요`,`${x.role}님, ${ROOM[x.g]}로 들어와 주세요 · ${x.title}`,3);
-    else if(st==='w1')notify('곧 순서입니다',`${x.role}님, 다음 순서입니다. ${ROOM[x.g]} 앞에서 대기해 주세요.`,2);
-    else if(st==='hold')notify('결재 보류',`${NAME[x.g]} 일정으로 잠시 보류되었습니다.`,1);
+    if(st.startsWith('now'))notify(x.recall&&old.startsWith('now')?`다시 호출합니다`:`지금 ${ROOM[x.g]}로 들어오세요`,`${x.role}님, 결재 순서입니다.\n${ROOM[x.g]}로 들어와 주세요.`,3);
+    else if(st==='w1')notify('곧 순서입니다',`${x.role}님, 다음 순서입니다.\n${ROOM[x.g]} 앞에서 대기해 주세요.`,2);
+    else if(st==='hold')notify('결재 보류',`${x.role}님, ${NAME[x.g]} 일정으로 결재가 보류되었습니다.\n재개되면 다시 알려 드립니다.`,1);
   }
 }
 
@@ -422,14 +424,14 @@ $('f').addEventListener('submit',e=>{e.preventDefault();unlock();const nPos=wait
   const note=$('fNote').value.trim();
   add({g:G,...(note?{note}:{}),role:$('fRole').value.trim(),title:$('fTitle').value.trim(),mins:+$('fMins').value,ext:$('fExt').value.trim(),urgent:$('fUrg').checked});
   ls.set('gj-me',{role:$('fRole').value.trim(),ext:$('fExt').value.trim()});
-  {const g=G,n=nPos;notify('접수되었습니다',`${NAME[g]} 결재 대기 ${n}번째로 등록되었습니다. 차례가 되면 소리와 팝업으로 알려 드립니다.`,1)}
+  {const g=G,n=nPos;notify('접수되었습니다',`${NAME[g]} 결재 대기 ${n}번째로 등록되었습니다.\n차례가 되면 소리와 팝업으로 알려 드립니다.`,1)}
   $('fTitle').value='';$('fNote').value='';$('fUrg').checked=false;location.hash='mine';
 });
 document.body.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
   if(b.dataset.a){if(b.dataset.a==='cancel'||deskOpen)act(b.dataset.id,b.dataset.a);return}
   if(b.dataset.g==='next')callNext();
   if(b.dataset.g==='fin')Store.upd(finishMap(G,{}));
-  if(b.dataset.g==='recall'){const c=cur(G);if(c){Store.upd({[c.id+'/recall']:Date.now()});pushTo(c,'다시 호출합니다',`${c.role}님, ${ROOM[c.g]}로 들어와 주세요 · ${c.title}`,'recall')}toast(`${c?c.role:''}님을 다시 호출했습니다`,0)}
+  if(b.dataset.g==='recall'){const c=cur(G);if(c){Store.upd({[c.id+'/recall']:Date.now()});pushTo(c,'다시 호출합니다',`${c.role}님, 결재 순서입니다.\n${ROOM[c.g]}로 들어와 주세요.`,'recall')}toast(`${c?c.role:''}님을 다시 호출했습니다`,0)}
   if(b.dataset.g==='lock'){deskOpen=false;ls.set('gj-desk',false);render()}
   if(b.dataset.g==='pin'){if($('pin').value===String(window.DESK_PIN||'0000')){deskOpen=true;ls.set('gj-desk',true);render()}else $('pinMsg').textContent='PIN이 맞지 않습니다.'}
 });
