@@ -12,6 +12,18 @@
         "ext": { ".validate": "newData.isString() && newData.val().length <= 5" },
         "status": { ".validate": "newData.val().matches(/^(wait|now|hold|done|cancel)$/)" }
       }
+    },
+    "presence": {
+      ".read": true,
+      "$g": {
+        ".write": "$g === 'c' || $g === 'p'",
+        ".validate": "newData.hasChildren(['in'])",
+        "in": { ".validate": "newData.isBoolean()" },
+        "reason": { ".validate": "newData.isString() && newData.val().length <= 10" },
+        "memo": { ".validate": "newData.isString() && newData.val().length <= 30" },
+        "at": { ".validate": "newData.isNumber()" },
+        "$other": { ".validate": false }
+      }
     }
   }
 }

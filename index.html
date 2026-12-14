@@ -35,6 +35,16 @@ header{border-bottom:1px solid var(--line);padding:18px max(4vw,16px) 0}
 .grp button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .date{margin-top:16px;font-size:17px;color:var(--mute)}
 header h1{font-size:clamp(30px,4vw,42px);margin:4px 0 0}
+.pres{display:inline-flex;align-items:center;gap:8px;margin-top:8px;padding:4px 14px;border-radius:999px;font-size:15px;background:var(--panel)}
+.pres.in{background:light-dark(#e3f5e8,#173322);color:light-dark(#1d7a3a,#7fd69a)}
+.pres.out{background:light-dark(#eceff1,#263540);color:var(--mute)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-left:6px;vertical-align:middle;background:#9aa5ad}
+.dot.on{background:#2fae5a}
+.pbox{margin-top:14px;background:var(--panel);border-radius:20px;padding:14px 16px;display:grid;gap:10px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{border-radius:999px;min-width:64px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.warn{color:var(--red);font-size:14px;margin-top:8px}
 .cur{margin:6px 0 10px;font-size:19px}.cur b{color:var(--red);font-weight:400;font-family:Jua,sans-serif;font-size:22px}
 .sum{display:flex;flex-wrap:wrap;gap:8px 28px;padding-bottom:16px}
 .sum b{font-size:22px;font-variant-numeric:tabular-nums}
@@ -96,6 +106,7 @@ ol.q li{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;alig
   <div class="grp" id="grp"><button data-g2="c">청장님</button><button data-g2="p">판정관님</button></div></div>
   <div class="date" id="date"></div>
   <h1><span id="hWho">청장님</span> 결재</h1>
+  <span class="pres" id="hPres"></span>
   <p class="cur" id="hNow"></p>
   <div class="sum" id="sum"></div>
   <nav class="tabs" role="tablist">
@@ -124,6 +135,7 @@ ol.q li{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;alig
 
 <section class="col" id="v-desk">
   <h2 id="dTitle">청장님 대기열</h2>
+  <div id="presBox"></div>
   <div id="deskBody"></div>
 </section>
 
@@ -163,7 +175,9 @@ if(CFG&&CFG.databaseURL&&window.firebase){
   Store={live:true,
     start(cb){ref.orderByChild('day').equalTo(today()).on('value',s=>cb(s.val()||{}),e=>{$('mode').textContent='연결 오류: '+e.message})},
     push(o){const r=ref.push();r.set(o);return r.key},
-    upd(m){return ref.update(m)}};
+    upd(m){return ref.update(m)},
+    presence(cb){firebase.database().ref('presence').on('value',s=>cb(s.val()||{}),e=>{$('mode').textContent='재실 정보 오류: '+e.message+' (Firebase 규칙을 새로 게시해 주세요)'})},
+    setPres(g,o){return firebase.database().ref('presence/'+g).set(o)}};
 }else{
   const K='gj-local-queue';let cb0;
   const read=()=>ls.get(K,{});
@@ -171,7 +185,9 @@ if(CFG&&CFG.databaseURL&&window.firebase){
   Store={live:false,
     start(cb){cb0=cb;emit();window.addEventListener('storage',e=>{if(e.key===K)emit()})},
     push(o){const all=read(),id='L'+Date.now();all[id]=o;ls.set(K,all);emit();return id},
-    upd(m){const all=read();for(const p in m){const[id,f]=p.split('/');if(!all[id])continue;if(m[p]===null)delete all[id][f];else all[id][f]=m[p]}ls.set(K,all);emit()}};
+    upd(m){const all=read();for(const p in m){const[id,f]=p.split('/');if(!all[id])continue;if(m[p]===null)delete all[id][f];else all[id][f]=m[p]}ls.set(K,all);emit()},
+    presence(cb){const P='gj-local-presence',e=()=>cb(ls.get(P,{}));this._pe=e;e();window.addEventListener('storage',ev=>{if(ev.key===P)e()})},
+    setPres(g,o){const P='gj-local-presence',all=ls.get(P,{});all[g]=o;ls.set(P,all);this._pe&&this._pe()}};
 }
 $('mode').textContent=Store.live?'· 실시간 연결':'· 체험 모드(이 브라우저에만 저장)';
 
@@ -264,7 +280,7 @@ function notify(title,body,n){
 $('aOk').onclick=()=>{$('alert').classList.remove('on');clearInterval(flash);document.title='결재 대기'};
 // 다른 창에서 일하는 중(이 탭이 뒤에 있을 때)에는 윈도우 알림으로 띄우고, 누르면 이 탭으로 돌아옵니다.
 // 안드로이드 크롬은 new Notification()을 막으므로 서비스 워커로 띄웁니다(PC에서도 같은 방식 사용).
-let swReg=null,swErr='';const VER='12.14-d';
+let swReg=null,swErr='';const VER='12.14-e';
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').then(r=>{swReg=r;renderNoti();getPushToken()}).catch(e=>{swErr=e.message;renderNoti()});
 async function showNoti(title,body,sticky){
   if(!('Notification' in window)||Notification.permission!=='granted')return;
@@ -314,21 +330,46 @@ function checkMine(){
   }
 }
 
+/* ---------- 재실/부재 ---------- */
+let pres={},absPick=null;
+function renderPres(){
+  const box=$('presBox');
+  if(!deskOpen){box.innerHTML='';return}
+  if(document.activeElement&&document.activeElement.id==='pMemo')return;
+  const pr=pres[G]||{in:true},out=absPick!==null?true:pr.in===false,rs=absPick||pr.reason||'';
+  box.innerHTML=`<div class="pbox"><b style="font-weight:400">${NAME[G]} 상태</b>
+    <div class="seg"><button data-p="in" aria-pressed="${!out}">재실</button><button data-p="out" aria-pressed="${out}">부재</button></div>
+    ${out?`<div class="seg">${['연가','출장','기타'].map(r=>`<button data-r="${r}" aria-pressed="${rs===r}">${r}</button>`).join('')}</div>
+      <input id="pMemo" maxlength="30" placeholder="메모 (예: 15시 복귀, 외부 회의)" value="${esc(absPick!==null?'':pr.memo||'')}">
+      <span class="small">${pr.in===false?`${hm(pr.at||Date.now())} 부터 부재로 표시 중`:'사유를 누르면 부재로 저장됩니다.'}</span>`:`<span class="small">${pr.at?hm(pr.at)+' 부터 ':''}재실로 표시 중</span>`}</div>`;
+}
+function savePres(o){absPick=null;Store.setPres(G,{...o,at:Date.now()})}
+document.addEventListener('click',e=>{const b=e.target.closest('#presBox button');if(!b)return;
+  if(b.dataset.p==='in')savePres({in:true,reason:'',memo:''});
+  if(b.dataset.p==='out'){absPick=(pres[G]||{}).in===false?null:'';renderPres()}
+  if(b.dataset.r)savePres({in:false,reason:b.dataset.r,memo:($('pMemo')?.value||'').trim()});
+});
+document.addEventListener('change',e=>{if(e.target.id==='pMemo'){const pr=pres[G]||{};if(pr.in===false)savePres({in:false,reason:pr.reason||'기타',memo:e.target.value.trim()})}});
+
 /* ---------- 화면 ---------- */
 function render(){
   const c=cur(G),ws=waits(G),tot=ws.reduce((s,w)=>s+ +w.mins,0),d=new Date();
   document.querySelectorAll('#grp button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.g2===G));
   $('date').textContent=`${d.getFullYear()}년 ${d.getMonth()+1}월 ${d.getDate()}일 (${'일월화수목금토'[d.getDay()]})`;
   $('hWho').textContent=NAME[G];$('dTitle').textContent=NAME[G]+' 대기열';
+  {const pr=pres[G]||{in:true},hp=$('hPres');hp.className='pres '+(pr.in!==false?'in':'out');
+   hp.textContent=pr.in!==false?'● 재실 중':`○ 부재 · ${pr.reason||'기타'}${pr.memo?' · '+pr.memo:''}`;
+   document.querySelectorAll('#grp button').forEach(b=>{const p=pres[b.dataset.g2]||{in:true};b.innerHTML=`${NAME[b.dataset.g2]}<i class="dot ${p.in!==false?'on':''}"></i>`});}
   $('hNow').innerHTML=c?`현재 <b>${esc(c.role)}님</b> 결재 중`:'현재 결재 중인 분이 없습니다';
   $('sum').innerHTML=`<span>대기 <b>${ws.length}</b>건</span><span>전체 예상 <b>${tot}</b>분</span><span>완료 <b>${items.filter(x=>x.status==='done'&&x.g===G).length}</b>건</span>`;
 
+  renderPres();
   if(!deskOpen){
     $('deskBody').innerHTML=`<div class="lock"><span>부속실 담당자만 사용하는 화면입니다.</span><input id="pin" type="password" inputmode="numeric" placeholder="부속실 PIN"><button class="pri" data-g="pin">열기</button><span class="small" id="pinMsg"></span></div>`
       +(ws.length?`<ol class="q">${ws.map((w,i)=>`<li><span class="n">${i+1}</span><span class="it"><b>${esc(w.role)}${w.urgent?'<span class="tag">긴급</span>':''}</b><span class="small">${esc(w.mins)}분 · ${hm(w.at)} 접수</span></span><span></span></li>`).join('')}</ol>`:'');
   }else{
     const ds=items.filter(x=>(x.status==='hold'||x.status==='done')&&x.g===G);
-    $('deskBody').innerHTML=`<div class="now">${c?`<div class="lab">지금 결재 중 · ${hm(c.called||c.at)} 입실</div><div class="t">${esc(c.title)}</div><div>${esc(c.role)} · 내선 ${esc(c.ext)} · 예상 ${esc(c.mins)}분</div>
+    const absent=(pres[G]||{}).in===false;$('deskBody').innerHTML=`${absent?`<p class="warn">지금 ${NAME[G]} 부재 중으로 표시되어 있어요. 호출 전에 재실 여부를 확인하세요.</p>`:''}<div class="now">${c?`<div class="lab">지금 결재 중 · ${hm(c.called||c.at)} 입실</div><div class="t">${esc(c.title)}</div><div>${esc(c.role)} · 내선 ${esc(c.ext)} · 예상 ${esc(c.mins)}분</div>
       <div class="acts"><button data-g="recall">재호출</button><button class="callbtn" data-g="next" ${ws.length?'':'disabled'}>다음 호출</button><button data-g="fin">완료</button></div>`
       :`<div class="lab">호출 대기</div><div class="t">${ws.length?`다음: ${esc(ws[0].role)} · ${esc(ws[0].title)}`:'대기 중인 결재가 없습니다'}</div><div class="acts"><button class="callbtn" data-g="next" ${ws.length?'':'disabled'}>다음 순서 호출</button></div>`}</div>
       <ol class="q">${ws.length?ws.map((w,i)=>`<li><span class="n">${i+1}</span><span class="it"><b>${esc(w.title)}${w.urgent?'<span class="tag">긴급</span>':''}</b><span class="small">${esc(w.role)} · 내선 ${esc(w.ext)} · ${esc(w.mins)}분 · ${hm(w.at)} 접수</span></span>
@@ -352,7 +393,7 @@ function show(v){view=v;document.querySelectorAll('section.col').forEach(s=>s.cl
 const hashV=()=>['apply','desk','mine'].includes(location.hash.slice(1))?location.hash.slice(1):'apply';
 window.addEventListener('hashchange',()=>show(hashV()));
 document.querySelector('.tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)location.hash=b.dataset.v});
-$('grp').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;G=b.dataset.g2;ls.set('gj-g',G);$('fG').value=G;render()});
+$('grp').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;G=b.dataset.g2;absPick=null;ls.set('gj-g',G);$('fG').value=G;render()});
 $('f').addEventListener('submit',e=>{e.preventDefault();unlock();const nPos=waits($('fG').value).filter(w=>!($('fUrg').checked)||w.urgent).length+1;
   add({g:$('fG').value,role:$('fRole').value.trim(),title:$('fTitle').value.trim(),mins:+$('fMins').value,ext:$('fExt').value.trim(),urgent:$('fUrg').checked});
   ls.set('gj-me',{role:$('fRole').value.trim(),ext:$('fExt').value.trim()});
@@ -370,6 +411,7 @@ document.body.addEventListener('click',e=>{const b=e.target.closest('button');if
 
 const me=ls.get('gj-me',null);if(me){$('fRole').value=me.role||'';$('fExt').value=me.ext||''}
 $('fG').value=G;show(hashV());renderNoti();$('sndbar').classList.add('on');
+Store.presence(o=>{pres=o||{};render()});
 Store.start(obj=>{items=Object.entries(obj).map(([id,v])=>({id,...v})).sort((a,b)=>a.ord-b.ord);checkMine();checkDesk();render()});
 setInterval(render,60000);
 }
