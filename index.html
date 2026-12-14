@@ -78,6 +78,7 @@ ol.q li{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;alig
 .alert.on{display:grid}
 .alert div{background:var(--bg);border-radius:24px;padding:28px;max-width:420px;width:100%;text-align:center}
 .alert h2{font-size:30px;color:var(--red);margin-bottom:8px}
+#aB{white-space:pre-line;text-align:left;display:inline-block}
 .toast{position:fixed;right:16px;bottom:16px;display:grid;gap:8px;z-index:8;max-width:min(360px,calc(100vw - 32px))}
 .toast div{background:var(--ink);color:var(--bg);border-radius:16px;padding:12px 16px;box-shadow:0 6px 20px rgba(0,0,0,.25);animation:tin .25s ease-out}
 @keyframes tin{from{opacity:0;transform:translateY(8px)}}
@@ -225,7 +226,7 @@ function toast(msg,n,title){beep(n);const d=document.createElement('div');d.text
   osNoti(title||'결재 대기',msg,!!title)}
 let flash;
 function notify(title,body,n){
-  beep(n);$('aT').textContent=title;$('aB').textContent=body;$('alert').classList.add('on');
+  beep(n);$('alert').dataset.kind='staff';$('aT').textContent=title;$('aB').textContent=body;$('alert').classList.add('on');
   osNoti(title,body,true);
   clearInterval(flash);let k=0;flash=setInterval(()=>{document.title=(k++%2)?'결재 대기':'🔔 '+title},800);
 }
@@ -247,13 +248,21 @@ function renderNoti(){const p=('Notification' in window)?Notification.permission
 let deskSeen=null,deskUnread=0,dflash;
 // 부속실 탭이 뒤에 있을 때: 탭 제목을 깜빡여 새 접수 건수를 보여 주고, 화면으로 돌아오면 멈춥니다.
 function deskFlash(){if(document.hasFocus()&&!document.hidden){deskUnread=0;return}clearInterval(dflash);let k=0;dflash=setInterval(()=>{document.title=(k++%2)?'결재 대기':`🔔 새 접수 ${deskUnread}건`},900)}
+// 부속실: 새 접수가 오면 확인을 누를 때까지 남는 팝업(여러 건이면 목록으로 쌓임) + 소리 + 윈도우 알림
+let deskLines=[];
+function deskAlert(line){
+  if(!$('alert').classList.contains('on')||$('alert').dataset.kind!=='desk')deskLines=[];
+  deskLines.push(line);
+  $('alert').dataset.kind='desk';$('aT').textContent=`새 결재 접수 ${deskLines.length}건`;$('aB').textContent=deskLines.join('\n');$('alert').classList.add('on');
+  beep(2);osNoti('새 결재 접수',line,true);
+}
 function deskSeenNow(){deskUnread=0;clearInterval(dflash);if(!$('alert').classList.contains('on'))document.title='결재 대기'}
 window.addEventListener('focus',deskSeenNow);document.addEventListener('visibilitychange',()=>{if(!document.hidden)deskSeenNow()});
 // 부속실 화면이 열려 있는 동안 브라우저가 이 탭을 재우지(절전) 않도록 잠금을 잡아 둡니다.
 let keep=false;function keepAwake(){if(keep||!deskOpen||!navigator.locks)return;keep=true;navigator.locks.request('gj-desk-awake',()=>new Promise(()=>{})).catch(()=>{keep=false})}
 function checkDesk(){keepAwake();
   const ids=new Set(items.filter(x=>x.status==='wait').map(x=>x.id));
-  if(deskSeen&&deskOpen){for(const x of items){if(x.status==='wait'&&!deskSeen.has(x.id)&&!mine.includes(x.id)){toast(`${NAME[x.g]} · ${x.role} · ${x.title}${x.urgent?' (긴급)':''}`,2,'새 결재 접수');deskUnread++;deskFlash()}}}
+  if(deskSeen&&deskOpen){for(const x of items){if(x.status==='wait'&&!deskSeen.has(x.id)&&!mine.includes(x.id)){deskUnread++;deskAlert(`${NAME[x.g]} · ${x.role} · ${x.title}${x.urgent?' (긴급)':''}`);deskFlash()}}}
   deskSeen=new Set([...(deskSeen||[]),...ids]);
 }
 function checkMine(){
