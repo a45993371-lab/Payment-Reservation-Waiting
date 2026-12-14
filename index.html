@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>결재 대기</title>
 <meta name="claude:search" content="청장님과 판정관님 결재 대기 순서를 함께 보는 웹 화면. 직원은 직책·건명·내선번호로 접수하고 내 순서와 예상 대기 시간을 보며, 차례가 되면 소리와 팝업으로 알림을 받는다. 부속실은 PIN으로 관리 화면을 열어 호출·완료·보류·순서 변경을 한다.">
+<link rel="icon" href="icons/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" href="icons/favicon-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#e8594a">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=Jua&display=swap" rel="stylesheet">
 <style>
@@ -229,7 +234,7 @@ $('aOk').onclick=()=>{$('alert').classList.remove('on');clearInterval(flash);doc
 function osNoti(title,body,sticky){
   if(document.hasFocus()&&!document.hidden)return;
   try{if(!('Notification' in window)||Notification.permission!=='granted')return;
-    const n=new Notification(title,{body,tag:'gj-'+Date.now(),requireInteraction:sticky});
+    const n=new Notification(title,{body,tag:'gj-'+Date.now(),requireInteraction:sticky,icon:'icons/icon-192.png'});
     n.onclick=()=>{window.focus();n.close()}}catch(e){}
 }
 async function askNoti(){unlock();try{if('Notification' in window&&Notification.permission==='default')await Notification.requestPermission()}catch(e){}beep(1);renderNoti();
