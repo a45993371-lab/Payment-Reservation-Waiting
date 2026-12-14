@@ -226,20 +226,27 @@ function toast(msg,n,title){beep(n);const d=document.createElement('div');d.text
   osNoti(title||'결재 대기',msg,!!title)}
 let flash;
 function notify(title,body,n){
-  beep(n);$('alert').dataset.kind='staff';$('aT').textContent=title;$('aB').textContent=body;$('alert').classList.add('on');
+  beep(n);try{navigator.vibrate&&navigator.vibrate([300,120,300,120,300])}catch(e){}$('alert').dataset.kind='staff';$('aT').textContent=title;$('aB').textContent=body;$('alert').classList.add('on');
   osNoti(title,body,true);
   clearInterval(flash);let k=0;flash=setInterval(()=>{document.title=(k++%2)?'결재 대기':'🔔 '+title},800);
 }
 $('aOk').onclick=()=>{$('alert').classList.remove('on');clearInterval(flash);document.title='결재 대기'};
 // 다른 창에서 일하는 중(이 탭이 뒤에 있을 때)에는 윈도우 알림으로 띄우고, 누르면 이 탭으로 돌아옵니다.
+// 안드로이드 크롬은 new Notification()을 막으므로 서비스 워커로 띄웁니다(PC에서도 같은 방식 사용).
+let swReg=null;
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').then(r=>{swReg=r}).catch(()=>{});
+async function showNoti(title,body,sticky){
+  if(!('Notification' in window)||Notification.permission!=='granted')return;
+  const opt={body,tag:'gj-'+Date.now(),requireInteraction:sticky,icon:'icons/icon-192.png',badge:'icons/icon-192.png',vibrate:[300,120,300,120,300]};
+  try{const r=swReg||(navigator.serviceWorker&&await navigator.serviceWorker.getRegistration());if(r){await r.showNotification(title,opt);return}}catch(e){}
+  try{const n=new Notification(title,opt);n.onclick=()=>{window.focus();n.close()}}catch(e){}
+}
 function osNoti(title,body,sticky){
   if(document.hasFocus()&&!document.hidden)return;
-  try{if(!('Notification' in window)||Notification.permission!=='granted')return;
-    const n=new Notification(title,{body,tag:'gj-'+Date.now(),requireInteraction:sticky,icon:'icons/icon-192.png'});
-    n.onclick=()=>{window.focus();n.close()}}catch(e){}
+  showNoti(title,body,sticky);
 }
 async function askNoti(){unlock();try{if('Notification' in window&&Notification.permission==='default')await Notification.requestPermission()}catch(e){}beep(1);renderNoti();
-  try{if(Notification.permission==='granted')new Notification('알림이 켜졌습니다',{body:'다른 창에서 일할 때도 이렇게 알려 드립니다.',tag:'gj-test'})}catch(e){}}
+  showNoti('알림이 켜졌습니다','다른 창에서 일하거나 앱을 내려 두어도 이렇게 알려 드립니다.',false)}
 $('notiBtn').onclick=askNoti;$('notibar').onclick=askNoti;
 function renderNoti(){const p=('Notification' in window)?Notification.permission:'none';
   $('notiBtn').textContent=p==='granted'?'🔔 알림 켜짐 (눌러서 테스트)':'🔔 알림 켜기';
