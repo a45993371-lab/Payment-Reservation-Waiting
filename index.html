@@ -73,9 +73,15 @@ ol.q li{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;alig
 .alert.on{display:grid}
 .alert div{background:var(--bg);border-radius:24px;padding:28px;max-width:420px;width:100%;text-align:center}
 .alert h2{font-size:30px;color:var(--red);margin-bottom:8px}
+.toast{position:fixed;right:16px;bottom:16px;display:grid;gap:8px;z-index:8;max-width:min(360px,calc(100vw - 32px))}
+.toast div{background:var(--ink);color:var(--bg);border-radius:16px;padding:12px 16px;box-shadow:0 6px 20px rgba(0,0,0,.25);animation:tin .25s ease-out}
+@keyframes tin{from{opacity:0;transform:translateY(8px)}}
+.sndbar{display:none;background:var(--red);color:#fff;text-align:center;padding:8px;font-size:14px;cursor:pointer}
+.sndbar.on{display:block}
 </style>
 </head>
 <body>
+<div class="sndbar" id="sndbar">🔈 소리 알림을 켜려면 화면 아무 곳이나 한 번 눌러 주세요</div>
 <header>
   <div class="top"><span><span class="tab0">결재 대기</span><span class="mode" id="mode"></span></span>
   <div class="grp" id="grp"><button data-g2="c">청장님</button><button data-g2="p">판정관님</button></div></div>
@@ -119,6 +125,7 @@ ol.q li{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;alig
 </section>
 </main>
 
+<div class="toast" id="toast" aria-live="polite"></div>
 <div class="alert" id="alert" role="alertdialog" aria-live="assertive"><div><h2 id="aT"></h2><p id="aB"></p><button class="pri" id="aOk">확인</button></div></div>
 
 <script src="firebase-config.js"></script>
@@ -168,7 +175,7 @@ function add(d){
   let ord=(all.length?Math.max(...all.map(x=>x.ord)):0)+1;
   if(d.urgent){const k=ws.findIndex(w=>!w.urgent);if(k>=0){const prev=k>0?ws[k-1].ord:ws[k].ord-1;ord=(prev+ws[k].ord)/2}}
   const id=Store.push({...d,status:'wait',ord,day:today(),at:Date.now()});
-  mine.push(id);ls.set('gj-mine-'+today(),mine);
+  mine.push(id);ls.set('gj-mine-'+today(),mine);checkMine();
 }
 function finishMap(g,m){const c=cur(g);if(c){m[c.id+'/status']='done';m[c.id+'/end']=Date.now()}return m}
 function callNext(){const m=finishMap(G,{});const n=waits(G)[0];if(n){m[n.id+'/status']='now';m[n.id+'/called']=Date.now()}Store.upd(m)}
@@ -185,9 +192,29 @@ function act(id,a){
 }
 
 /* ---------- 알림(소리·팝업·브라우저 알림) ---------- */
-let ac;
-function unlock(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}}
-function beep(n){if(!ac)return;for(let i=0;i<n;i++){const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+i*0.35;o.frequency.value=i%2?660:880;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.3,t+.02);g.gain.exponentialRampToValueAtTime(.0001,t+.3);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.32)}}
+let ac,unlocked=false;
+// 딩동 소리를 WAV로 만들어 두고(오디오 태그용 예비), 브라우저 정책상 첫 클릭 때 소리를 켭니다.
+const WAV=(()=>{const sr=22050,notes=[[988,.0],[784,.38]],len=Math.floor(sr*1.1),b=new ArrayBuffer(44+len*2),v=new DataView(b);
+  const w=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};
+  w(0,'RIFF');v.setUint32(4,36+len*2,true);w(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,len*2,true);
+  for(let i=0;i<len;i++){const t=i/sr;let x=0;for(const[f,st]of notes){const d=t-st;if(d>=0)x+=Math.sin(2*Math.PI*f*d)*Math.exp(-d*4)*(d<.01?d/.01:1)}v.setInt16(44+i*2,Math.max(-1,Math.min(1,x*.8))*32767,true)}
+  let bin='';const u=new Uint8Array(b);for(let i=0;i<u.length;i+=8192)bin+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return 'data:audio/wav;base64,'+btoa(bin)})();
+const au=new Audio(WAV);au.preload='auto';
+function unlock(){
+  try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();if(ac.state!=='running')ac.resume()}catch(e){}
+  if(!unlocked){au.volume=0;au.play().then(()=>{au.pause();au.currentTime=0;au.volume=1;unlocked=true;$('sndbar').classList.remove('on')}).catch(()=>{})}
+}
+['pointerdown','keydown','touchstart'].forEach(ev=>document.addEventListener(ev,unlock,{passive:true}));
+function chime(t0){const o=ac.createOscillator(),o2=ac.createOscillator(),g=ac.createGain();o.type='triangle';o2.type='sine';
+  o.frequency.setValueAtTime(988,t0);o.frequency.setValueAtTime(784,t0+.38);o2.frequency.setValueAtTime(1976,t0);o2.frequency.setValueAtTime(1568,t0+.38);
+  g.gain.setValueAtTime(.0001,t0);g.gain.exponentialRampToValueAtTime(.8,t0+.02);g.gain.exponentialRampToValueAtTime(.05,t0+.36);g.gain.setValueAtTime(.8,t0+.38);g.gain.exponentialRampToValueAtTime(.0001,t0+1.05);
+  o.connect(g);o2.connect(g);g.connect(ac.destination);o.start(t0);o2.start(t0);o.stop(t0+1.1);o2.stop(t0+1.1)}
+function beep(n){
+  if(ac&&ac.state==='running'){for(let i=0;i<n;i++)chime(ac.currentTime+i*1.2);return}
+  let k=0;const play=()=>{au.currentTime=0;au.volume=1;au.play().then(()=>{if(++k<n)setTimeout(play,1200)}).catch(()=>$('sndbar').classList.add('on'))};play();
+}
+function toast(msg,n){beep(n);const d=document.createElement('div');d.textContent=msg;$('toast').appendChild(d);setTimeout(()=>d.remove(),8000);
+  try{if('Notification' in window&&Notification.permission==='granted')new Notification('결재 대기',{body:msg,tag:'gj-t'+Date.now()})}catch(e){}}
 let flash;
 function notify(title,body,n){
   beep(n);$('aT').textContent=title;$('aB').textContent=body;$('alert').classList.add('on');
@@ -197,11 +224,17 @@ function notify(title,body,n){
 $('aOk').onclick=()=>{$('alert').classList.remove('on');clearInterval(flash);document.title='결재 대기'};
 $('notiBtn').onclick=async()=>{unlock();try{if('Notification' in window)await Notification.requestPermission()}catch(e){}beep(1);renderNoti()};
 function renderNoti(){const p=('Notification' in window)?Notification.permission:'none';$('notiBtn').textContent=p==='granted'?'🔔 알림 켜짐 (소리 테스트)':'🔔 알림 켜기';}
+let deskSeen=null;
+function checkDesk(){
+  const ids=new Set(items.filter(x=>x.status==='wait').map(x=>x.id));
+  if(deskSeen&&deskOpen){for(const x of items){if(x.status==='wait'&&!deskSeen.has(x.id)&&!mine.includes(x.id))toast(`새 결재 접수 · ${NAME[x.g]} · ${x.role} · ${x.title}${x.urgent?' (긴급)':''}`,1)}}
+  deskSeen=new Set([...(deskSeen||[]),...ids]);
+}
 function checkMine(){
   for(const id of mine){const x=items.find(i=>i.id===id);if(!x)continue;
-    const st=x.status==='wait'?'w'+pos(x):x.status,old=seen[id];seen[id]=st;
+    const st=x.status==='wait'?'w'+pos(x):x.status==='now'?'now'+(x.recall||''):x.status,old=seen[id];seen[id]=st;
     if(old===undefined||old===st)continue;
-    if(st==='now')notify(`지금 ${ROOM[x.g]}로 들어오세요`,`${x.role}님 · ${x.title}`,4);
+    if(st.startsWith('now'))notify(x.recall&&old.startsWith('now')?`다시 호출합니다`:`지금 ${ROOM[x.g]}로 들어오세요`,`${x.role}님, ${ROOM[x.g]}로 들어와 주세요 · ${x.title}`,3);
     else if(st==='w1')notify('곧 순서입니다',`${x.role}님, 다음 순서입니다. ${ROOM[x.g]} 앞에서 대기해 주세요.`,2);
     else if(st==='hold')notify('결재 보류',`${NAME[x.g]} 일정으로 잠시 보류되었습니다.`,1);
   }
@@ -222,8 +255,8 @@ function render(){
   }else{
     const ds=items.filter(x=>(x.status==='hold'||x.status==='done')&&x.g===G);
     $('deskBody').innerHTML=`<div class="now">${c?`<div class="lab">지금 결재 중 · ${hm(c.called||c.at)} 입실</div><div class="t">${esc(c.title)}</div><div>${esc(c.role)} · 내선 ${esc(c.ext)} · 예상 ${esc(c.mins)}분</div>
-      <div class="acts"><button class="callbtn" data-g="next">완료하고 다음 호출</button><button data-g="fin">완료만</button></div>`
-      :`<div class="lab">결재 중인 건 없음</div><div class="acts"><button class="callbtn" data-g="next" ${ws.length?'':'disabled'}>다음 순서 호출</button></div>`}</div>
+      <div class="acts"><button data-g="recall">재호출</button><button class="callbtn" data-g="next" ${ws.length?'':'disabled'}>다음 호출</button><button data-g="fin">완료</button></div>`
+      :`<div class="lab">호출 대기</div><div class="t">${ws.length?`다음: ${esc(ws[0].role)} · ${esc(ws[0].title)}`:'대기 중인 결재가 없습니다'}</div><div class="acts"><button class="callbtn" data-g="next" ${ws.length?'':'disabled'}>다음 순서 호출</button></div>`}</div>
       <ol class="q">${ws.length?ws.map((w,i)=>`<li><span class="n">${i+1}</span><span class="it"><b>${esc(w.title)}${w.urgent?'<span class="tag">긴급</span>':''}</b><span class="small">${esc(w.role)} · 내선 ${esc(w.ext)} · ${esc(w.mins)}분 · ${hm(w.at)} 접수</span></span>
         <span class="mini"><button data-a="up" data-id="${esc(w.id)}" aria-label="위로">▲</button><button data-a="down" data-id="${esc(w.id)}" aria-label="아래로">▼</button><button data-a="call" data-id="${esc(w.id)}">호출</button><button data-a="hold" data-id="${esc(w.id)}">보류</button></span></li>`).join(''):'<li class="empty">대기 중인 결재가 없습니다.</li>'}</ol>
       <h2 style="margin-top:24px;font-size:17px">보류·완료</h2>
@@ -246,22 +279,24 @@ const hashV=()=>['apply','desk','mine'].includes(location.hash.slice(1))?locatio
 window.addEventListener('hashchange',()=>show(hashV()));
 document.querySelector('.tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)location.hash=b.dataset.v});
 $('grp').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;G=b.dataset.g2;ls.set('gj-g',G);$('fG').value=G;render()});
-$('f').addEventListener('submit',e=>{e.preventDefault();unlock();
+$('f').addEventListener('submit',e=>{e.preventDefault();unlock();const nPos=waits($('fG').value).filter(w=>!($('fUrg').checked)||w.urgent).length+1;
   add({g:$('fG').value,role:$('fRole').value.trim(),title:$('fTitle').value.trim(),mins:+$('fMins').value,ext:$('fExt').value.trim(),urgent:$('fUrg').checked});
   ls.set('gj-me',{role:$('fRole').value.trim(),ext:$('fExt').value.trim()});
+  {const g=$('fG').value,n=nPos;notify('접수되었습니다',`${NAME[g]} 결재 대기 ${n}번째로 등록되었습니다. 차례가 되면 소리와 팝업으로 알려 드립니다.`,1)}
   $('fTitle').value='';$('fUrg').checked=false;location.hash='mine';
 });
 document.body.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
   if(b.dataset.a){if(b.dataset.a==='cancel'||deskOpen)act(b.dataset.id,b.dataset.a);return}
   if(b.dataset.g==='next')callNext();
   if(b.dataset.g==='fin')Store.upd(finishMap(G,{}));
+  if(b.dataset.g==='recall'){const c=cur(G);if(c)Store.upd({[c.id+'/recall']:Date.now()});toast(`${c?c.role:''}님을 다시 호출했습니다`,0)}
   if(b.dataset.g==='lock'){deskOpen=false;ls.set('gj-desk',false);render()}
   if(b.dataset.g==='pin'){if($('pin').value===String(window.DESK_PIN||'0000')){deskOpen=true;ls.set('gj-desk',true);render()}else $('pinMsg').textContent='PIN이 맞지 않습니다.'}
 });
 
 const me=ls.get('gj-me',null);if(me){$('fRole').value=me.role||'';$('fExt').value=me.ext||''}
-$('fG').value=G;show(hashV());renderNoti();
-Store.start(obj=>{items=Object.entries(obj).map(([id,v])=>({id,...v})).sort((a,b)=>a.ord-b.ord);checkMine();render()});
+$('fG').value=G;show(hashV());renderNoti();$('sndbar').classList.add('on');
+Store.start(obj=>{items=Object.entries(obj).map(([id,v])=>({id,...v})).sort((a,b)=>a.ord-b.ord);checkMine();checkDesk();render()});
 setInterval(render,60000);
 }
 </script>
