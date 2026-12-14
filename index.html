@@ -45,6 +45,9 @@ header h1{font-size:clamp(30px,4vw,42px);margin:4px 0 0}
 .seg button{border-radius:999px;min-width:64px}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .warn{color:var(--red);font-size:14px;margin-top:8px}
+.pline{margin-top:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:15px}
+.pline .pres{margin-top:0}
+.pline button{min-height:36px;padding:0 12px;font-size:14px;margin-left:auto}
 .cur{margin:6px 0 10px;font-size:19px}.cur b{color:var(--red);font-weight:400;font-family:Jua,sans-serif;font-size:22px}
 .sum{display:flex;flex-wrap:wrap;gap:8px 28px;padding-bottom:16px}
 .sum b{font-size:22px;font-variant-numeric:tabular-nums}
@@ -280,7 +283,7 @@ function notify(title,body,n){
 $('aOk').onclick=()=>{$('alert').classList.remove('on');clearInterval(flash);document.title='결재 대기'};
 // 다른 창에서 일하는 중(이 탭이 뒤에 있을 때)에는 윈도우 알림으로 띄우고, 누르면 이 탭으로 돌아옵니다.
 // 안드로이드 크롬은 new Notification()을 막으므로 서비스 워커로 띄웁니다(PC에서도 같은 방식 사용).
-let swReg=null,swErr='';const VER='12.14-f';
+let swReg=null,swErr='';const VER='12.14-g';
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').then(r=>{swReg=r;renderNoti();getPushToken()}).catch(e=>{swErr=e.message;renderNoti()});
 async function showNoti(title,body,sticky){
   if(!('Notification' in window)||Notification.permission!=='granted')return;
@@ -331,16 +334,20 @@ function checkMine(){
 }
 
 /* ---------- 재실/부재 ---------- */
-let pres={},absPick=null,presMsg='';
+let pres={},absPick=null,presMsg='',presOpen=false;
 // absPick: 부재 입력 중인 임시값 {reason,memo} (저장 전까지 화면에만 보관)
 function renderPres(){
   const box=$('presBox');
   if(!deskOpen){box.innerHTML='';return}
   if(box.contains(document.activeElement)&&document.activeElement.tagName!=='BUTTON')return;
   const pr=pres[G]||{in:true},editing=absPick!==null,out=editing||pr.in===false;
+  if(!presOpen&&!editing){
+    box.innerHTML=`<div class="pline"><span>${NAME[G]} 상태</span><span class="pres ${pr.in!==false?'in':'out'}">${pr.in!==false?'● 재실 중':`○ 부재 · ${esc(pr.reason||'기타')}${pr.memo?' · '+esc(pr.memo):''}`}</span><button data-p="open">변경</button></div>${presMsg?`<p class="warn">${esc(presMsg)}</p>`:''}`;
+    return;
+  }
   const d=editing?absPick:{reason:pr.reason||'연가',memo:pr.memo||''};
   box.innerHTML=`<div class="pbox"><b style="font-weight:400">${NAME[G]} 상태</b>
-    <div class="seg"><button data-p="in" aria-pressed="${!out}">재실</button><button data-p="out" aria-pressed="${out}">부재</button></div>
+    <div class="seg"><button data-p="in" aria-pressed="${!out}">재실</button><button data-p="out" aria-pressed="${out}">부재</button><button data-p="close" style="margin-left:auto">닫기</button></div>
     ${out?`<label>부재 사유<select id="pReason">${['연가','출장','기타'].map(r=>`<option ${d.reason===r?'selected':''}>${r}</option>`).join('')}</select></label>
       <label id="pMemoL">${d.reason==='기타'?'사유 입력':'메모 (선택)'}<input id="pMemo" maxlength="30" placeholder="${d.reason==='기타'?'예: 외부 회의, 교육 참석':'예: 15시 복귀'}" value="${esc(d.memo)}"></label>
       <button class="pri" data-p="save">저장</button>
@@ -350,10 +357,12 @@ function renderPres(){
 }
 function savePres(o){
   presMsg='';const r=Store.setPres(G,{...o,at:Date.now()});
-  if(r&&r.then)r.then(()=>{absPick=null;presMsg='';renderPres();render()}).catch(e=>{presMsg='저장 실패: Firebase 규칙을 새로 게시했는지 확인해 주세요 ('+e.message+')';renderPres()});
-  else{absPick=null;render()}
+  if(r&&r.then)r.then(()=>{absPick=null;presMsg='';presOpen=false;renderPres();render()}).catch(e=>{presMsg='저장 실패: Firebase 규칙을 새로 게시했는지 확인해 주세요 ('+e.message+')';renderPres()});
+  else{absPick=null;presOpen=false;render()}
 }
 document.addEventListener('click',e=>{const b=e.target.closest('#presBox button');if(!b)return;
+  if(b.dataset.p==='open'){presOpen=true;presMsg='';renderPres();return}
+  if(b.dataset.p==='close'){presOpen=false;absPick=null;presMsg='';renderPres();return}
   if(b.dataset.p==='in'){absPick=null;savePres({in:true,reason:'',memo:''})}
   if(b.dataset.p==='out'){const pr=pres[G]||{};absPick={reason:pr.in===false?pr.reason||'연가':'연가',memo:pr.in===false?pr.memo||'':''};presMsg='';renderPres()}
   if(b.dataset.p==='save'){
@@ -407,7 +416,7 @@ function show(v){view=v;document.querySelectorAll('section.col').forEach(s=>s.cl
 const hashV=()=>['apply','desk','mine'].includes(location.hash.slice(1))?location.hash.slice(1):'apply';
 window.addEventListener('hashchange',()=>show(hashV()));
 document.querySelector('.tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)location.hash=b.dataset.v});
-$('grp').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;G=b.dataset.g2;absPick=null;ls.set('gj-g',G);$('fG').value=G;render()});
+$('grp').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;G=b.dataset.g2;absPick=null;presOpen=false;ls.set('gj-g',G);$('fG').value=G;render()});
 $('f').addEventListener('submit',e=>{e.preventDefault();unlock();const nPos=waits($('fG').value).filter(w=>!($('fUrg').checked)||w.urgent).length+1;
   add({g:$('fG').value,role:$('fRole').value.trim(),title:$('fTitle').value.trim(),mins:+$('fMins').value,ext:$('fExt').value.trim(),urgent:$('fUrg').checked});
   ls.set('gj-me',{role:$('fRole').value.trim(),ext:$('fExt').value.trim()});
